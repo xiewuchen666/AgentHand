@@ -139,6 +139,14 @@ func (m *Manager) Start(parentCtx context.Context) error {
 		m.failStart(err)
 		return wrapUserError(err)
 	}
+	// 启动时若已配置公网固定域名隧道但尚未同步 OAuthServerURL，自动补齐使公网 MCP 与 OAuth 立即可用。
+	if cfg.TunnelMode == config.TunnelModeNamed && strings.TrimSpace(cfg.TunnelPublicURL) != "" && strings.TrimSpace(cfg.OAuthServerURL) == "" {
+		applyPublicOriginToConfig(&cfg, cfg.TunnelPublicURL)
+		_ = config.SavePersisted(cfg)
+		m.mu.Lock()
+		m.cfg = cfg
+		m.mu.Unlock()
+	}
 	syncOAuthEnv(cfg)
 	if err := cfg.ValidateAuth(); err != nil {
 		m.failStart(err)
@@ -183,11 +191,23 @@ func (m *Manager) Start(parentCtx context.Context) error {
 		}
 	}()
 
-	// 若用户启用了隧道模式，则异步启动 Cloudflare Tunnel，不阻塞核心本地 MCP 就绪。
+	// 若用户启用了隧道模式，则异步启动 Cloudflare Tunnel（绑定 parentCtx，避免 HTTP 热重载误停隧道）。
 	if cfg.TunnelMode != config.TunnelModeNone {
 		go func(tCfg config.Config) {
-			if _, tErr := m.tunnelMgr.Start(runCtx, tCfg); tErr != nil {
+			st, tErr := m.tunnelMgr.Start(parentCtx, tCfg)
+			if tErr != nil {
 				slog.Warn("desktop tunnel auto-start failed", "mode", tCfg.TunnelMode, "error", tErr)
+				return
+			}
+			// Quick Tunnel 启动后才拿到动态域名，自动同步并热重载 HTTP/MCP 服务。
+			if tCfg.TunnelMode == config.TunnelModeQuick && strings.TrimSpace(st.PublicURL) != "" {
+				m.mu.Lock()
+				next := m.cfg
+				applyPublicOriginToConfig(&next, st.PublicURL)
+				m.cfg = next
+				m.mu.Unlock()
+				_ = config.SavePersisted(next)
+				_ = m.reloadHTTPServer(parentCtx)
 			}
 		}(cfg)
 	}
@@ -310,12 +330,33 @@ func (m *Manager) StartTunnel(ctx context.Context, mode string, token, publicURL
 	if strings.TrimSpace(publicURL) != "" {
 		cfg.TunnelPublicURL = strings.TrimRight(strings.TrimSpace(publicURL), "/")
 	}
+	if parsedMode == config.TunnelModeNamed && cfg.TunnelPublicURL != "" {
+		applyPublicOriginToConfig(&cfg, cfg.TunnelPublicURL)
+	}
 	m.cfg = cfg
 	tMgr := m.tunnelMgr
 	m.mu.Unlock()
 
 	_ = config.SavePersisted(cfg)
 	status, startErr := tMgr.Start(ctx, cfg)
+	if startErr == nil {
+		// 同步公网域名（含 Quick Tunnel 动态域名）并毫秒级热重载 HTTP/MCP，放行公网 Host 与 OAuth，不中断已建隧道。
+		resolvedPublic := strings.TrimRight(strings.TrimSpace(status.PublicURL), "/")
+		if resolvedPublic == "" && parsedMode == config.TunnelModeNamed {
+			resolvedPublic = cfg.TunnelPublicURL
+		}
+		if resolvedPublic != "" {
+			m.mu.Lock()
+			next := m.cfg
+			applyPublicOriginToConfig(&next, resolvedPublic)
+			m.cfg = next
+			m.mu.Unlock()
+			_ = config.SavePersisted(next)
+		}
+		if reloadErr := m.reloadHTTPServer(ctx); reloadErr != nil {
+			slog.Warn("reload HTTP server after tunnel start failed", "error", reloadErr)
+		}
+	}
 	if status.LastError != "" {
 		status.LastError = formatUserError(errors.New(status.LastError))
 	}
@@ -327,6 +368,7 @@ func (m *Manager) StopTunnel() (tunnel.Status, error) {
 	m.mu.Lock()
 	cfg := m.cfg
 	cfg.TunnelMode = config.TunnelModeNone
+	applyPublicOriginToConfig(&cfg, "")
 	m.cfg = cfg
 	tMgr := m.tunnelMgr
 	m.mu.Unlock()
@@ -339,7 +381,84 @@ func (m *Manager) StopTunnel() (tunnel.Status, error) {
 		}
 		return st, wrapUserError(err)
 	}
+	if reloadErr := m.reloadHTTPServer(context.Background()); reloadErr != nil {
+		slog.Warn("reload HTTP server after tunnel stop failed", "error", reloadErr)
+	}
 	return tMgr.Status(), nil
+}
+
+func applyPublicOriginToConfig(cfg *config.Config, publicBase string) {
+	trimmed := strings.TrimRight(strings.TrimSpace(publicBase), "/")
+	if trimmed == "" {
+		cfg.OAuthServerURL = ""
+		cfg.OAuthEnabled = false
+		return
+	}
+	cfg.OAuthServerURL = trimmed
+	if strings.TrimSpace(cfg.OAuthPassword) != "" && strings.TrimSpace(cfg.OAuthTokenSecret) != "" {
+		cfg.OAuthEnabled = true
+	}
+}
+
+// reloadHTTPServer 仅重启内嵌 HTTP/MCP Server 以应用新公网域名与认证策略，不中断已建立的隧道与运行时。
+func (m *Manager) reloadHTTPServer(parentCtx context.Context) error {
+	m.mu.Lock()
+	if !m.running || m.rt == nil {
+		m.mu.Unlock()
+		return nil
+	}
+	cfg := m.cfg
+	rt := m.rt
+	oldCancel := m.cancelServer
+	oldDone := m.serverDone
+	m.cancelServer = nil
+	m.serverDone = nil
+	m.mu.Unlock()
+
+	if oldCancel != nil {
+		oldCancel()
+	}
+	if oldDone != nil {
+		select {
+		case <-oldDone:
+		case <-time.After(6 * time.Second):
+			return errors.New("timed out waiting for HTTP server shutdown")
+		}
+	}
+
+	syncOAuthEnv(cfg)
+	if err := cfg.ValidateAuth(); err != nil {
+		return wrapUserError(err)
+	}
+	server := mcp.NewServer(rt, cfg)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	runCtx, cancel := context.WithCancel(parentCtx)
+	done := make(chan struct{})
+
+	m.mu.Lock()
+	m.mcpServer = server
+	m.cancelServer = cancel
+	m.serverDone = done
+	m.running = true
+	m.lastError = ""
+	m.mu.Unlock()
+
+	go func() {
+		defer close(done)
+		serveErr := httpx.Serve(runCtx, server, rt, cfg)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.serverDone == done {
+			m.running = false
+			if serveErr != nil && runCtx.Err() == nil {
+				m.lastError = formatUserError(serveErr)
+				slog.Error("desktop embedded HTTP server stopped with error", "error", serveErr)
+			}
+		}
+	}()
+	return nil
 }
 
 // RegenerateCredential 重新生成认证令牌（token）或 OAuth 密码（oauth_password）并热重启生效。

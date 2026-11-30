@@ -45,8 +45,8 @@ func NewServer(runtime *app.Runtime, cfg config.Config) *Server {
 	server.httpHandler = mcpsdk.NewStreamableHTTPHandler(
 		func(*http.Request) *mcpsdk.Server { return server.sdk },
 		&mcpsdk.StreamableHTTPOptions{
-			// 仅在显式配置公网 URL 且启用认证时放宽 SDK 的 localhost Host 校验。
-			DisableLocalhostProtection:   cfg.OAuthServerURL != "" && cfg.AuthRequired(),
+			// 配置了公网地址或启用隧道且开启认证时，放宽 SDK 的纯 localhost Host 校验，允许公网域名经隧道访问 /mcp。
+			DisableLocalhostProtection:   (cfg.EffectivePublicURL() != "" || cfg.TunnelMode != config.TunnelModeNone) && cfg.AuthRequired(),
 			Stateless:                    true,
 			JSONResponse:                 true,
 			MaxRequestBodyBytes:          1 << 20,

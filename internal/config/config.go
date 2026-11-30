@@ -341,6 +341,14 @@ func (c Config) AuthRequired() bool {
 	return c.AuthToken != "" || c.OAuthEnabled
 }
 
+// EffectivePublicURL 返回当前生效的公网 Origin 地址（优先 OAuthServerURL，其次 TunnelPublicURL）。
+func (c Config) EffectivePublicURL() string {
+	if u := strings.TrimRight(strings.TrimSpace(c.OAuthServerURL), "/"); u != "" {
+		return u
+	}
+	return strings.TrimRight(strings.TrimSpace(c.TunnelPublicURL), "/")
+}
+
 // ValidateAuth 校验认证与非回环监听安全边界。
 func (c Config) ValidateAuth() error {
 	// stdio 不开放网络监听；HTTP 模式只允许回环地址在无认证下启动。

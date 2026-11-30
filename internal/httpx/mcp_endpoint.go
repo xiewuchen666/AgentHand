@@ -91,7 +91,7 @@ func prepareMCPRequestBody(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 func requestPublicBaseURL(cfg config.Config, r *http.Request) string {
-	configured := strings.TrimRight(strings.TrimSpace(cfg.OAuthServerURL), "/")
+	configured := cfg.EffectivePublicURL()
 	if configured != "" {
 		return configured
 	}

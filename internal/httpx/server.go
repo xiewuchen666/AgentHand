@@ -32,7 +32,7 @@ func Serve(ctx context.Context, server *mcp.Server, runtime runtimeapi.Runtime, 
 		oauthStore = persistentStore
 	}
 	mux := http.NewServeMux()
-	publicArtifactStore := publicartifacts.New(cfg.AgentHandHome, cfg.OAuthServerURL, cfg.Port)
+	publicArtifactStore := publicartifacts.New(cfg.AgentHandHome, cfg.EffectivePublicURL(), cfg.Port)
 	if err := publicArtifactStore.EnsureSecret(); err != nil {
 		return fmt.Errorf("ensure public artifact secret: %w", err)
 	}
