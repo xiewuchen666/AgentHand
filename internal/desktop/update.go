@@ -89,24 +89,25 @@ func (m *Manager) CheckAppUpdate(ctx context.Context) (AppUpdateResult, error) {
 	latestClean := strings.TrimPrefix(latestTag, "v")
 	releaseURL := fmt.Sprintf("https://github.com/%s/releases/tag/%s", repo, latestTag)
 
-	hasUpdate := compareVersionSegments(latestClean, current) > 0
+	currentClean := strings.TrimPrefix(current, "v")
+	hasUpdate := compareVersionSegments(latestClean, currentClean) > 0
 	if hasUpdate {
 		return AppUpdateResult{
 			HasUpdate:      true,
-			CurrentVersion: current,
+			CurrentVersion: currentClean,
 			LatestVersion:  latestClean,
 			ReleaseURL:     releaseURL,
 			Repo:           repo,
-			Message:        fmt.Sprintf("发现新版本 v%s（当前 %s），可前往 GitHub 下载更新。", latestClean, current),
+			Message:        fmt.Sprintf("发现新版本 v%s（当前 v%s），可前往 GitHub 下载更新。", latestClean, currentClean),
 		}, nil
 	}
 	return AppUpdateResult{
 		HasUpdate:      false,
-		CurrentVersion: current,
+		CurrentVersion: currentClean,
 		LatestVersion:  latestClean,
 		ReleaseURL:     releaseURL,
 		Repo:           repo,
-		Message:        fmt.Sprintf("当前已是最新版本（%s）。", current),
+		Message:        fmt.Sprintf("当前已是最新版本（v%s）。", currentClean),
 	}, nil
 }
 

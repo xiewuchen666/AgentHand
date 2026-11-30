@@ -7,9 +7,8 @@ import (
 )
 
 var (
-	// Version 的正式发行值由 Release CI 从不可变 Git Tag 注入。
-	// 普通源码构建保持显式开发身份，避免把仓库里的字符串误当成发布版本。
-	Version    = "0.0.0-dev"
+	// Version 默认为当前主版本号，Release CI 也会从 Git Tag 自动注入覆盖。
+	Version    = "1.0.0"
 	Commit     string
 	BuildDate  string
 	GitHubRepo = "xiewuchen666/AgentHand"

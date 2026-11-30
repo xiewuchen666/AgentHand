@@ -7,7 +7,7 @@
 set -euo pipefail
 
 ARCH="${1:-arm64}"
-VERSION="${2:-0.0.0-dev}"
+VERSION="${2:-1.0.0}"
 GITHUB_REPO="${AGENTHAND_GITHUB_REPO:-xiewuchen666/AgentHand}"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"

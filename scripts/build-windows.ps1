@@ -5,7 +5,7 @@
     .\scripts\build-windows.ps1 -Version "1.0.0"
 #>
 param(
-    [string]$Version = "0.0.0-dev",
+    [string]$Version = "1.0.0",
     [string]$GitHubRepo = "xiewuchen666/AgentHand",
     [switch]$SkipFrontend
 )
