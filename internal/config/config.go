@@ -46,6 +46,33 @@ func ParseTunnelMode(value string) (TunnelMode, error) {
 	}
 }
 
+// ConnectionMode 表示用户确认记住的默认连接方式。
+// 留空（""）表示首次安装尚未选择，此时启动应用不自动开启服务；用户确认后每次启动自动沿用。
+type ConnectionMode string
+
+const (
+	ConnectionModeUnset ConnectionMode = ""
+	ConnectionModeLocal ConnectionMode = "local"
+	ConnectionModeQuick ConnectionMode = "quick"
+	ConnectionModeNamed ConnectionMode = "named"
+)
+
+// ParseConnectionMode 校验并归一化连接方式。
+func ParseConnectionMode(value string) (ConnectionMode, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "":
+		return ConnectionModeUnset, nil
+	case string(ConnectionModeLocal):
+		return ConnectionModeLocal, nil
+	case string(ConnectionModeQuick):
+		return ConnectionModeQuick, nil
+	case string(ConnectionModeNamed):
+		return ConnectionModeNamed, nil
+	default:
+		return "", fmt.Errorf("unsupported connection mode %q; expected local, quick, or named", value)
+	}
+}
+
 // Config 定义 AgentHand 核心服务与桌面端共享的运行配置。
 type Config struct {
 	AgentHandHome                string            `json:"agenthand_home,omitempty"`
@@ -69,6 +96,8 @@ type Config struct {
 	TunnelToken                  string            `json:"tunnel_token,omitempty"`
 	TunnelPublicURL              string            `json:"tunnel_public_url,omitempty"`
 	TunnelCloudflaredPath        string            `json:"tunnel_cloudflared_path,omitempty"`
+	ConnectionMode               ConnectionMode    `json:"connection_mode,omitempty"`
+	AutoStartInitialized         bool              `json:"autostart_initialized,omitempty"`
 	Stdio                        bool              `json:"-"`
 	TrustedProxyCIDRs            []string          `json:"trusted_proxy_cidrs,omitempty"`
 }
@@ -283,6 +312,21 @@ func (c *Config) Normalize() error {
 	c.TunnelToken = strings.TrimSpace(c.TunnelToken)
 	c.TunnelPublicURL = strings.TrimRight(strings.TrimSpace(c.TunnelPublicURL), "/")
 	c.TunnelCloudflaredPath = strings.TrimSpace(c.TunnelCloudflaredPath)
+
+	connMode, err := ParseConnectionMode(string(c.ConnectionMode))
+	if err != nil {
+		return err
+	}
+	// 兼容旧配置文件：若已配置了隧道模式但未显式写入 connection_mode，则自动继承为对应隧道方式。
+	if connMode == ConnectionModeUnset {
+		switch c.TunnelMode {
+		case TunnelModeNamed:
+			connMode = ConnectionModeNamed
+		case TunnelModeQuick:
+			connMode = ConnectionModeQuick
+		}
+	}
+	c.ConnectionMode = connMode
 
 	c.Host = strings.TrimSpace(c.Host)
 	if c.Host == "" {

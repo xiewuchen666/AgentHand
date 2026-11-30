@@ -4,11 +4,14 @@ import {
   ChevronRight,
   Copy,
   FolderOpen,
+  Globe,
+  Laptop,
   Link2,
   Play,
   RefreshCw,
   Settings,
   Square,
+  Zap,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import appIconDarkUrl from '../assets/agenthand-icon-dark.png';
@@ -100,18 +103,61 @@ export function HomePage({
   const proc = analytics?.process;
 
   const versionLabel = `v${snapshot.version.replace(/^v/, '')}`;
+  const isUnconfigured = !snapshot.connection_mode && !snapshot.running;
   const connectionSummary =
-    snapshot.tunnel.running && snapshot.tunnel.public_url
-      ? snapshot.tunnel.mode === 'quick'
-        ? 'Cloudflare 临时隧道在线'
-        : 'Cloudflare 固定隧道在线'
-      : snapshot.public_mcp_url
-        ? '已配置公网反代地址'
-        : `仅本机监听 :${snapshot.config.port}`;
+    snapshot.connection_mode === 'named'
+      ? snapshot.tunnel.connected
+        ? '固定域名隧道在线'
+        : snapshot.tunnel.running
+          ? '固定域名隧道连接中'
+          : '已记住固定域名隧道'
+      : snapshot.connection_mode === 'quick'
+        ? snapshot.tunnel.running && snapshot.tunnel.public_url
+          ? '临时域名隧道在线'
+          : '已记住临时域名隧道'
+        : snapshot.connection_mode === 'local'
+          ? `本地连接 :${snapshot.config.port}`
+          : '尚未选择连接方式';
+
+  const modeBadge = (() => {
+    switch (snapshot.connection_mode) {
+      case 'named':
+        return {
+          label:
+            snapshot.running && snapshot.tunnel.running && !snapshot.tunnel.connected
+              ? '固定域名隧道 · 连接中'
+              : '固定域名隧道',
+          className:
+            'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60',
+          icon: <Globe className="h-3 w-3" />,
+        };
+      case 'quick':
+        return {
+          label: '临时域名隧道',
+          className:
+            'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100/80 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60',
+          icon: <Zap className="h-3 w-3" />,
+        };
+      case 'local':
+        return {
+          label: `本地连接 :${snapshot.config.port}`,
+          className:
+            'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60',
+          icon: <Laptop className="h-3 w-3" />,
+        };
+      default:
+        return {
+          label: '未配置连接',
+          className:
+            'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60',
+          icon: <Link2 className="h-3 w-3" />,
+        };
+    }
+  })();
 
   return (
     <div className="space-y-5">
-      {/* 顶部品牌区：Logo、版本、标语、运行状态与启停主按钮 */}
+      {/* 顶部品牌区：Logo、版本、运行状态、醒目连接方式标识与启停主按钮 */}
       <section className="overflow-hidden rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
@@ -137,9 +183,20 @@ export function HomePage({
                   <StatusBadge tone="red" label="运行异常" />
                 ) : snapshot.running ? (
                   <StatusBadge tone="green" label="正在运行" />
+                ) : isUnconfigured ? (
+                  <StatusBadge tone="amber" label="待配置" />
                 ) : (
                   <StatusBadge tone="gray" label="已停用" />
                 )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('connections')}
+                  title="点击前往连接页查看或切换连接方式"
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer ${modeBadge.className}`}
+                >
+                  {modeBadge.icon}
+                  <span>{modeBadge.label}</span>
+                </button>
               </div>
               <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
                 赋予AI一双万能的手
@@ -171,6 +228,26 @@ export function HomePage({
                   停用
                 </button>
               </>
+            ) : isUnconfigured ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('connections')}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-3 text-[12.5px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <Link2 className="h-3.5 w-3.5" />
+                  配置连接
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onStart()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-blue-600 px-3.5 text-[12.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  启用本地连接
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -184,6 +261,14 @@ export function HomePage({
             )}
           </div>
         </div>
+
+        {isUnconfigured && !snapshot.last_error && (
+          <div className="flex items-center justify-between gap-3 border-t border-blue-200/70 bg-blue-50/70 px-5 py-2.5 text-[12px] text-blue-700 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-300">
+            <span>
+              首次使用请先确认连接方式（本地连接或 Cloudflare 公网隧道），确认后每次打开软件将自动按所选方式连接。
+            </span>
+          </div>
+        )}
 
         {snapshot.last_error && (
           <div className="flex items-center justify-between gap-3 border-t border-rose-200 bg-rose-50/80 px-5 py-2.5 text-[12px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">

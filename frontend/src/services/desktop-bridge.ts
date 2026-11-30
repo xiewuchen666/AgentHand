@@ -69,6 +69,7 @@ const FALLBACK_SNAPSHOT: DesktopSnapshot = {
   os: 'windows',
   arch: 'amd64',
   local_mcp_url: 'http://127.0.0.1:8765/mcp',
+  connection_mode: 'local',
   auth_mode: 'token',
   auto_start: false,
   cloudflared: { installed: false, managed: false },

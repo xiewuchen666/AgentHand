@@ -27,6 +27,11 @@ func TestDesktopManagerLifecycleAndConfigApply(t *testing.T) {
 	}
 	defer func() { _ = mgr.Stop() }()
 
+	// 全新安装未选过连接方式时，不应在启动时自动运行。
+	if mgr.ShouldAutoStartRuntime() {
+		t.Fatal("expected ShouldAutoStartRuntime=false before user chooses a connection mode")
+	}
+
 	cfg := mgr.Snapshot().Config
 	cfg.Port = port
 	cfg.AuthToken = "ah_test_token"
@@ -44,6 +49,9 @@ func TestDesktopManagerLifecycleAndConfigApply(t *testing.T) {
 	snapRunning := mgr.Snapshot()
 	if !snapRunning.Running || !strings.HasSuffix(snapRunning.LocalMCPURL, "/mcp") {
 		t.Fatalf("expected running snapshot, got: %+v", snapRunning)
+	}
+	if snapRunning.ConnectionMode != "local" || !mgr.ShouldAutoStartRuntime() {
+		t.Fatalf("expected connection_mode=local remembered after Start, got %q", snapRunning.ConnectionMode)
 	}
 	if snapRunning.Overview == nil {
 		t.Fatal("expected non-nil overview when running")

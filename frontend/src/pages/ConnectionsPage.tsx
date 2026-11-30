@@ -12,6 +12,7 @@ import type {
 interface ConnectionsPageProps {
   snapshot: DesktopSnapshot;
   busyAction: string | null;
+  onStartService: () => Promise<void>;
   onSaveConfig: (cfg: AgentHandConfig) => Promise<boolean>;
   onStartTunnel: (mode: TunnelMode, token: string, publicURL: string) => Promise<void>;
   onStopTunnel: () => Promise<void>;
@@ -31,6 +32,7 @@ const MASK_DOTS = '••••••••••••••';
 export function ConnectionsPage({
   snapshot,
   busyAction,
+  onStartService,
   onSaveConfig,
   onStartTunnel,
   onStopTunnel,
@@ -125,16 +127,38 @@ export function ConnectionsPage({
       {/* 1. Local MCP */}
       <SectionCard title="Local MCP">
         <SettingRow
-          label="本地地址"
+          label={
+            <span className="inline-flex items-center gap-2">
+              <span>本地地址</span>
+              {snapshot.running && snapshot.connection_mode === 'local' && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                  当前方式
+                </span>
+              )}
+            </span>
+          }
           description={snapshot.local_mcp_url}
           right={
-            <button
-              type="button"
-              onClick={() => void copyText('local', snapshot.local_mcp_url)}
-              className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
-            >
-              {copiedKey === 'local' ? '已复制' : '复制'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              {!snapshot.running && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onStartService()}
+                  className="inline-flex h-7 items-center rounded-[6px] bg-blue-600 px-3 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                >
+                  启用本地连接
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => void copyText('local', snapshot.local_mcp_url)}
+                className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                {copiedKey === 'local' ? '已复制' : '复制'}
+              </button>
+            </div>
           }
         />
 

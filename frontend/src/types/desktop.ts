@@ -7,6 +7,9 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 /** Cloudflare Tunnel 运行模式 */
 export type TunnelMode = 'none' | 'quick' | 'named';
 
+/** 用户确认记住的默认连接方式（空字符串表示尚未配置） */
+export type ConnectionMode = '' | 'local' | 'quick' | 'named';
+
 /** AgentHand 持久化配置模型（与 Go internal/config.Config 对齐） */
 export interface AgentHandConfig {
   agenthand_home?: string;
@@ -28,6 +31,8 @@ export interface AgentHandConfig {
   tunnel_token?: string;
   tunnel_public_url?: string;
   tunnel_cloudflared_path?: string;
+  connection_mode?: ConnectionMode;
+  autostart_initialized?: boolean;
   trusted_proxy_cidrs?: string[];
 }
 
@@ -99,6 +104,7 @@ export interface DesktopSnapshot {
   arch: string;
   local_mcp_url: string;
   public_mcp_url?: string;
+  connection_mode: ConnectionMode;
   auth_mode: 'none' | 'token' | 'oauth' | 'oauth+token';
   auto_start: boolean;
   cloudflared_path?: string;

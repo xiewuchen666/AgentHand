@@ -32,9 +32,10 @@ type Snapshot struct {
 	Commit          string          `json:"commit"`
 	OS              string          `json:"os"`
 	Arch            string          `json:"arch"`
-	LocalMCPURL     string          `json:"local_mcp_url"`
-	PublicMCPURL    string          `json:"public_mcp_url,omitempty"`
-	AuthMode        string          `json:"auth_mode"`
+	LocalMCPURL     string                `json:"local_mcp_url"`
+	PublicMCPURL    string                `json:"public_mcp_url,omitempty"`
+	ConnectionMode  config.ConnectionMode `json:"connection_mode"`
+	AuthMode        string                `json:"auth_mode"`
 	AutoStart       bool            `json:"auto_start"`
 	CloudflaredPath string          `json:"cloudflared_path,omitempty"`
 	Cloudflared     CloudflaredInfo `json:"cloudflared"`
@@ -123,6 +124,34 @@ func syncOAuthEnv(cfg config.Config) {
 	}
 }
 
+// ShouldAutoStartRuntime 返回桌面端启动时是否应自动拉起内嵌服务。
+// 仅当用户已明确选择过本地连接或隧道连接后才在启动时自动运行。
+func (m *Manager) ShouldAutoStartRuntime() bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.cfg.ConnectionMode != config.ConnectionModeUnset || m.cfg.TunnelMode != config.TunnelModeNone
+}
+
+// EnsureDefaultAutoStart 在首次启动时默认开启系统开机自启，并标记已初始化，后续完全尊重用户自行开关。
+func (m *Manager) EnsureDefaultAutoStart() {
+	m.mu.Lock()
+	if m.cfg.AutoStartInitialized {
+		m.mu.Unlock()
+		return
+	}
+	cfg := m.cfg
+	cfg.AutoStartInitialized = true
+	m.cfg = cfg
+	m.mu.Unlock()
+
+	if enabled, err := IsAutoStartEnabled(); err == nil && !enabled {
+		if setErr := SetAutoStart(true); setErr != nil {
+			slog.Warn("enable default auto-start failed", "error", setErr)
+		}
+	}
+	_ = config.SavePersisted(cfg)
+}
+
 // Start 启动内嵌 MCP Runtime、HTTP Server 以及（如配置启用）Cloudflare Tunnel。
 func (m *Manager) Start(parentCtx context.Context) error {
 	m.mu.Lock()
@@ -133,7 +162,24 @@ func (m *Manager) Start(parentCtx context.Context) error {
 	m.starting = true
 	m.lastError = ""
 	cfg := m.cfg
+	// 用户手动触发启动且尚未选过连接方式时，记住「本地连接」作为默认连接方式。
+	connDirty := false
+	if cfg.ConnectionMode == config.ConnectionModeUnset {
+		switch cfg.TunnelMode {
+		case config.TunnelModeNamed:
+			cfg.ConnectionMode = config.ConnectionModeNamed
+		case config.TunnelModeQuick:
+			cfg.ConnectionMode = config.ConnectionModeQuick
+		default:
+			cfg.ConnectionMode = config.ConnectionModeLocal
+		}
+		m.cfg.ConnectionMode = cfg.ConnectionMode
+		connDirty = true
+	}
 	m.mu.Unlock()
+	if connDirty {
+		_ = config.SavePersisted(cfg)
+	}
 
 	if err := cfg.Normalize(); err != nil {
 		m.failStart(err)
@@ -324,6 +370,11 @@ func (m *Manager) StartTunnel(ctx context.Context, mode string, token, publicURL
 	m.mu.Lock()
 	cfg := m.cfg
 	cfg.TunnelMode = parsedMode
+	if parsedMode == config.TunnelModeNamed {
+		cfg.ConnectionMode = config.ConnectionModeNamed
+	} else {
+		cfg.ConnectionMode = config.ConnectionModeQuick
+	}
 	if strings.TrimSpace(token) != "" {
 		cfg.TunnelToken = strings.TrimSpace(token)
 	}
@@ -335,9 +386,16 @@ func (m *Manager) StartTunnel(ctx context.Context, mode string, token, publicURL
 	}
 	m.cfg = cfg
 	tMgr := m.tunnelMgr
+	wasRunning := m.running
 	m.mu.Unlock()
 
 	_ = config.SavePersisted(cfg)
+	// 若此前处于未配置/未启动状态，先确保本地核心 MCP HTTP 服务已运行，再拉起隧道。
+	if !wasRunning {
+		if err := m.startHTTPOnly(ctx); err != nil {
+			return tunnel.Status{}, err
+		}
+	}
 	status, startErr := tMgr.Start(ctx, cfg)
 	if startErr == nil {
 		// 同步公网域名（含 Quick Tunnel 动态域名）并毫秒级热重载 HTTP/MCP，放行公网 Host 与 OAuth，不中断已建隧道。
@@ -363,11 +421,12 @@ func (m *Manager) StartTunnel(ctx context.Context, mode string, token, publicURL
 	return status, wrapUserError(startErr)
 }
 
-// StopTunnel 停止当前运行的 Cloudflare Tunnel 并将持久化模式切回 none。
+// StopTunnel 停止当前运行的 Cloudflare Tunnel 并将持久化连接方式切回本地连接。
 func (m *Manager) StopTunnel() (tunnel.Status, error) {
 	m.mu.Lock()
 	cfg := m.cfg
 	cfg.TunnelMode = config.TunnelModeNone
+	cfg.ConnectionMode = config.ConnectionModeLocal
 	applyPublicOriginToConfig(&cfg, "")
 	m.cfg = cfg
 	tMgr := m.tunnelMgr
@@ -398,6 +457,67 @@ func applyPublicOriginToConfig(cfg *config.Config, publicBase string) {
 	if strings.TrimSpace(cfg.OAuthPassword) != "" && strings.TrimSpace(cfg.OAuthTokenSecret) != "" {
 		cfg.OAuthEnabled = true
 	}
+}
+
+// startHTTPOnly 仅启动内嵌 MCP Runtime 与 HTTP Server（不触发异步隧道拉起，供 StartTunnel 同步前置调用）。
+func (m *Manager) startHTTPOnly(parentCtx context.Context) error {
+	m.mu.Lock()
+	if m.running || m.starting {
+		m.mu.Unlock()
+		return nil
+	}
+	m.starting = true
+	m.lastError = ""
+	cfg := m.cfg
+	m.mu.Unlock()
+
+	if err := cfg.Normalize(); err != nil {
+		m.failStart(err)
+		return wrapUserError(err)
+	}
+	syncOAuthEnv(cfg)
+	if err := cfg.ValidateAuth(); err != nil {
+		m.failStart(err)
+		return wrapUserError(err)
+	}
+
+	rt, err := app.NewRuntime(cfg)
+	if err != nil {
+		m.failStart(err)
+		return wrapUserError(err)
+	}
+	server := mcp.NewServer(rt, cfg)
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	runCtx, cancel := context.WithCancel(parentCtx)
+	done := make(chan struct{})
+
+	m.mu.Lock()
+	m.rt = rt
+	m.mcpServer = server
+	m.cancelServer = cancel
+	m.serverDone = done
+	m.running = true
+	m.starting = false
+	m.startedAt = time.Now().UTC()
+	m.lastError = ""
+	m.mu.Unlock()
+
+	go func() {
+		defer close(done)
+		serveErr := httpx.Serve(runCtx, server, rt, cfg)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.serverDone == done {
+			m.running = false
+			if serveErr != nil && runCtx.Err() == nil {
+				m.lastError = formatUserError(serveErr)
+				slog.Error("desktop embedded HTTP server stopped with error", "error", serveErr)
+			}
+		}
+	}()
+	return nil
 }
 
 // reloadHTTPServer 仅重启内嵌 HTTP/MCP Server 以应用新公网域名与认证策略，不中断已建立的隧道与运行时。
@@ -694,6 +814,7 @@ func (m *Manager) Snapshot() Snapshot {
 		Arch:            runtime.GOARCH,
 		LocalMCPURL:     localMCPURL,
 		PublicMCPURL:    publicMCPURL,
+		ConnectionMode:  cfg.ConnectionMode,
 		AuthMode:        authMode,
 		AutoStart:       autoStart,
 		CloudflaredPath: cloudflaredPath,

@@ -55,6 +55,7 @@ export function App() {
             <ConnectionsPage
               snapshot={snapshot}
               busyAction={runtime.busyAction}
+              onStartService={runtime.startService}
               onSaveConfig={runtime.saveConfig}
               onStartTunnel={runtime.startTunnel}
               onStopTunnel={runtime.stopTunnel}

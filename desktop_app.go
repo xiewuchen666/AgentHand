@@ -34,12 +34,16 @@ func NewDesktopApp(background bool) (*DesktopApp, error) {
 
 func (a *DesktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
-	// 启动内嵌 MCP Core 与已配置的 Tunnel，不阻塞主窗口渲染。
-	go func() {
-		if err := a.manager.Start(ctx); err != nil {
-			slog.Error("auto-start embedded AgentHand runtime failed", "error", err)
-		}
-	}()
+	// 首次运行默认开启开机自启（后续由用户在设置中自行开关，不再覆盖用户选择）。
+	go a.manager.EnsureDefaultAutoStart()
+	// 仅在用户已确认过连接方式后才在启动时自动拉起服务；全新安装保持待配置状态等待用户选择。
+	if a.manager.ShouldAutoStartRuntime() {
+		go func() {
+			if err := a.manager.Start(ctx); err != nil {
+				slog.Error("auto-start embedded AgentHand runtime failed", "error", err)
+			}
+		}()
+	}
 	a.stopTray = startSystemTray(
 		a.background,
 		func() { a.ShowWindow() },
