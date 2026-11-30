@@ -379,6 +379,73 @@ func (m *Manager) RefreshCloudflared() CloudflaredInfo {
 	return info
 }
 
+// CheckAndUpdateCloudflared 检测 cloudflared 最新版本；若未安装或存在新版本则直接下载更新。
+func (m *Manager) CheckAndUpdateCloudflared(ctx context.Context) (CloudflaredUpdateResult, error) {
+	m.mu.RLock()
+	cfg := m.cfg
+	m.mu.RUnlock()
+
+	current := InspectCloudflared(cfg.TunnelCloudflaredPath, cfg.AgentHandHome)
+	latest, err := FetchLatestCloudflaredVersion(ctx)
+	if err != nil {
+		return CloudflaredUpdateResult{Info: current}, err
+	}
+
+	// 已安装且当前版本不低于远端最新版本时无需重复下载。
+	if current.Installed && current.Version != "" && compareVersionSegments(current.Version, latest) >= 0 {
+		m.mu.Lock()
+		m.cloudflared = current
+		m.mu.Unlock()
+		return CloudflaredUpdateResult{
+			Info:          current,
+			LatestVersion: latest,
+			Updated:       false,
+			Message:       fmt.Sprintf("Cloudflare Tunnel 当前已是最新版本（%s）。", current.Version),
+		}, nil
+	}
+
+	// 若当前正在运行隧道，先停止以免 Windows 替换可执行文件时被占用。
+	wasTunnelRunning := m.tunnelMgr != nil && m.tunnelMgr.Status().Running
+	if wasTunnelRunning {
+		_ = m.tunnelMgr.Stop()
+	}
+
+	updatedInfo, installErr := InstallCloudflared(ctx, cfg.AgentHandHome)
+	if installErr != nil {
+		return CloudflaredUpdateResult{Info: current, LatestVersion: latest}, installErr
+	}
+
+	// 清空可能指向旧系统路径的覆盖项，确保立即使用 ~/.agenthand/bin 中的新版。
+	if strings.TrimSpace(cfg.TunnelCloudflaredPath) != "" {
+		cfg.TunnelCloudflaredPath = ""
+		_ = config.SavePersisted(cfg)
+		m.mu.Lock()
+		m.cfg.TunnelCloudflaredPath = ""
+		m.mu.Unlock()
+	}
+
+	m.mu.Lock()
+	m.cloudflared = updatedInfo
+	m.mu.Unlock()
+
+	if wasTunnelRunning {
+		go func(tCfg config.Config) {
+			_, _ = m.tunnelMgr.Start(ctx, tCfg)
+		}(cfg)
+	}
+
+	msg := fmt.Sprintf("已安装 Cloudflare Tunnel（%s）。", updatedInfo.Version)
+	if current.Installed && current.Version != "" {
+		msg = fmt.Sprintf("Cloudflare Tunnel 已更新：%s → %s。", current.Version, updatedInfo.Version)
+	}
+	return CloudflaredUpdateResult{
+		Info:          updatedInfo,
+		LatestVersion: latest,
+		Updated:       true,
+		Message:       msg,
+	}, nil
+}
+
 // InstallCloudflaredComponent 下载并安装 cloudflared 到 ~/.agenthand/bin。
 func (m *Manager) InstallCloudflaredComponent(ctx context.Context) (CloudflaredInfo, error) {
 	m.mu.RLock()

@@ -78,6 +78,14 @@ export interface EndpointTestResult {
   message: string;
 }
 
+/** Cloudflare Tunnel 组件检查与自动更新结果 */
+export interface CloudflaredUpdateResult {
+  info: CloudflaredInfo;
+  latest_version?: string;
+  updated: boolean;
+  message: string;
+}
+
 /** 桌面控制面板聚合状态快照 */
 export interface DesktopSnapshot {
   running: boolean;

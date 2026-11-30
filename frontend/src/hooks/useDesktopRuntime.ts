@@ -21,9 +21,8 @@ export interface DesktopRuntimeState {
   stopTunnel: () => Promise<void>;
   toggleAutoStart: (enabled: boolean) => Promise<void>;
   regenerateCredential: (kind: 'token' | 'oauth_password') => Promise<void>;
-  installCloudflared: () => Promise<void>;
+  checkAndUpdateCloudflared: () => Promise<void>;
   uninstallCloudflared: () => Promise<void>;
-  refreshCloudflared: () => Promise<void>;
   testPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
   openDirectory: (kind: 'home' | 'default' | 'recall' | 'logs') => Promise<void>;
   clearNotice: () => void;
@@ -194,12 +193,12 @@ export function useDesktopRuntime(): DesktopRuntimeState {
     [showNotice],
   );
 
-  const installCloudflared = useCallback(async () => {
-    setBusyAction('install-cf');
+  const checkAndUpdateCloudflared = useCallback(async () => {
+    setBusyAction('update-cf');
     try {
-      await desktopBridge.installCloudflared();
+      const result = await desktopBridge.checkAndUpdateCloudflared();
       await refresh();
-      showNotice('success', 'Cloudflare Tunnel 组件安装成功');
+      showNotice('success', result.message);
     } catch (error) {
       showNotice('error', error instanceof Error ? error.message : String(error));
     } finally {
@@ -213,19 +212,6 @@ export function useDesktopRuntime(): DesktopRuntimeState {
       await desktopBridge.uninstallCloudflared();
       await refresh();
       showNotice('success', '已卸载托管的 Cloudflare Tunnel 组件');
-    } catch (error) {
-      showNotice('error', error instanceof Error ? error.message : String(error));
-    } finally {
-      setBusyAction(null);
-    }
-  }, [refresh, showNotice]);
-
-  const refreshCloudflared = useCallback(async () => {
-    setBusyAction('refresh-cf');
-    try {
-      await desktopBridge.refreshCloudflared();
-      await refresh();
-      showNotice('success', '已重新检测 Cloudflare Tunnel 组件状态');
     } catch (error) {
       showNotice('error', error instanceof Error ? error.message : String(error));
     } finally {
@@ -276,9 +262,8 @@ export function useDesktopRuntime(): DesktopRuntimeState {
     stopTunnel,
     toggleAutoStart,
     regenerateCredential,
-    installCloudflared,
+    checkAndUpdateCloudflared,
     uninstallCloudflared,
-    refreshCloudflared,
     testPublicEndpoint,
     openDirectory,
     clearNotice,

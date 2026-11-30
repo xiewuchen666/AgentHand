@@ -59,9 +59,8 @@ export function App() {
               onStartTunnel={runtime.startTunnel}
               onStopTunnel={runtime.stopTunnel}
               onRegenerateCredential={runtime.regenerateCredential}
-              onInstallCloudflared={runtime.installCloudflared}
+              onCheckAndUpdateCloudflared={runtime.checkAndUpdateCloudflared}
               onUninstallCloudflared={runtime.uninstallCloudflared}
-              onRefreshCloudflared={runtime.refreshCloudflared}
               onTestPublicEndpoint={runtime.testPublicEndpoint}
             />
           )}

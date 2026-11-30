@@ -140,6 +140,11 @@ func (a *DesktopApp) RefreshCloudflared() desktop.CloudflaredInfo {
 	return a.manager.RefreshCloudflared()
 }
 
+// CheckAndUpdateCloudflared 检测 Cloudflare Tunnel 新版本并自动下载更新。
+func (a *DesktopApp) CheckAndUpdateCloudflared() (desktop.CloudflaredUpdateResult, error) {
+	return a.manager.CheckAndUpdateCloudflared(a.ctx)
+}
+
 // InstallCloudflared 下载并安装 cloudflared 组件至 ~/.agenthand/bin。
 func (a *DesktopApp) InstallCloudflared() (desktop.CloudflaredInfo, error) {
 	return a.manager.InstallCloudflaredComponent(a.ctx)

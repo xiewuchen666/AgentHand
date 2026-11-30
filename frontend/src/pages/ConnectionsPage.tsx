@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff, RefreshCw } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
 import type {
@@ -16,16 +16,15 @@ interface ConnectionsPageProps {
   onStartTunnel: (mode: TunnelMode, token: string, publicURL: string) => Promise<void>;
   onStopTunnel: () => Promise<void>;
   onRegenerateCredential: (kind: 'token' | 'oauth_password') => Promise<void>;
-  onInstallCloudflared: () => Promise<void>;
+  onCheckAndUpdateCloudflared: () => Promise<void>;
   onUninstallCloudflared: () => Promise<void>;
-  onRefreshCloudflared: () => Promise<void>;
   onTestPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
 }
 
 const MASK_DOTS = '••••••••••••••';
 
 /**
- * 连接页：按 Local MCP / 访问凭据 / 可选组件 / Cloudflare Tunnel 四段清爽分组管理连接
+ * 连接页：按 Local MCP / 访问凭据 / Cloudflare Tunnel 三段清爽分组管理连接与组件更新
  * @param props 状态快照与连接配置回调
  * @returns 连接页组件
  */
@@ -36,13 +35,11 @@ export function ConnectionsPage({
   onStartTunnel,
   onStopTunnel,
   onRegenerateCredential,
-  onInstallCloudflared,
+  onCheckAndUpdateCloudflared,
   onUninstallCloudflared,
-  onRefreshCloudflared,
   onTestPublicEndpoint,
 }: ConnectionsPageProps) {
   const [portExpanded, setPortExpanded] = useState(false);
-  const [jsonExpanded, setJsonExpanded] = useState(false);
   const [customPort, setCustomPort] = useState(String(snapshot.config.port));
   const [revealToken, setRevealToken] = useState(false);
   const [revealOAuth, setRevealOAuth] = useState(false);
@@ -105,22 +102,12 @@ export function ConnectionsPage({
     setTestResult(res);
   }, [onTestPublicEndpoint, snapshot.public_mcp_url]);
 
-  const mcpSnippet = useMemo(() => {
-    const endpoint = snapshot.public_mcp_url || snapshot.local_mcp_url;
-    const token = snapshot.config.auth_token?.trim();
-    const serverConfig: Record<string, unknown> = { url: endpoint };
-    if (token) {
-      serverConfig.headers = { Authorization: `Bearer ${token}` };
-    }
-    return JSON.stringify({ mcpServers: { agenthand: serverConfig } }, null, 2);
-  }, [snapshot.local_mcp_url, snapshot.public_mcp_url, snapshot.config.auth_token]);
-
   const cf = snapshot.cloudflared;
   const cfStatusText = cf.installed
     ? cf.version
-      ? `已就绪 · ${cf.version}`
-      : '已就绪'
-    : '未安装';
+      ? `组件已就绪 · v${cf.version}（用于自托管公网直连）`
+      : '组件已就绪（用于自托管公网直连）'
+    : '组件未安装，点击右侧按钮一键安装后即可开启公网隧道';
 
   const authToken = snapshot.config.auth_token ?? '';
   const oauthPassword = snapshot.config.oauth_password ?? '';
@@ -183,40 +170,6 @@ export function ConnectionsPage({
                 应用端口
               </button>
               <span className="text-[11.5px] text-slate-400">更改后将自动重启本机服务</span>
-            </div>
-          )}
-        </div>
-
-        <div>
-          <button
-            type="button"
-            onClick={() => setJsonExpanded((prev) => !prev)}
-            className="flex w-full items-center gap-1.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/40 cursor-pointer"
-          >
-            {jsonExpanded ? (
-              <ChevronDown className="h-4 w-4 text-slate-400" />
-            ) : (
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            )}
-            客户端配置 JSON
-          </button>
-          {jsonExpanded && (
-            <div className="space-y-2 border-t border-[var(--border-subtle)] px-4 py-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[11.5px] text-slate-400">
-                  可直接粘贴至 Cursor / Claude Desktop / Codex 的 MCP 设置
-                </span>
-                <button
-                  type="button"
-                  onClick={() => void copyText('json', mcpSnippet)}
-                  className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
-                >
-                  {copiedKey === 'json' ? '已复制' : '复制 JSON'}
-                </button>
-              </div>
-              <pre className="overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-slate-50 p-3 font-mono text-[11.5px] leading-relaxed dark:bg-slate-900/70 select-text">
-                {mcpSnippet}
-              </pre>
             </div>
           )}
         </div>
@@ -299,56 +252,45 @@ export function ConnectionsPage({
         />
       </SectionCard>
 
-      {/* 3. 可选组件 */}
-      <SectionCard title="可选组件">
+      {/* 3. Cloudflare Tunnel（合并组件状态/自动更新 + 隧道配置） */}
+      <SectionCard title="Cloudflare Tunnel">
         <SettingRow
-          label="Cloudflare Tunnel"
+          label="组件状态"
           description={cfStatusText}
           right={
             <div className="flex items-center gap-1.5">
-              {!cf.installed ? (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void onCheckAndUpdateCloudflared()}
+                className={`inline-flex h-7 items-center rounded-[6px] px-3 text-[12px] font-medium disabled:opacity-50 cursor-pointer ${
+                  cf.installed
+                    ? 'border border-[var(--border-subtle)] bg-slate-100/70 hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700'
+                    : 'bg-blue-600 text-white hover:bg-blue-700'
+                }`}
+              >
+                {busyAction === 'update-cf'
+                  ? cf.installed
+                    ? '检查更新中...'
+                    : '安装中...'
+                  : cf.installed
+                    ? '检查更新'
+                    : '安装'}
+              </button>
+              {cf.installed && cf.managed && (
                 <button
                   type="button"
                   disabled={busyAction !== null}
-                  onClick={() => void onInstallCloudflared()}
-                  className="inline-flex h-7 items-center rounded-[6px] bg-blue-600 px-3 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                  onClick={() => void onUninstallCloudflared()}
+                  className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
                 >
-                  {busyAction === 'install-cf' ? '安装中...' : '安装'}
+                  卸载
                 </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() =>
-                      void (cf.managed ? onInstallCloudflared() : onRefreshCloudflared())
-                    }
-                    className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    {cf.managed ? '更新' : '检测'}
-                  </button>
-                  {cf.managed && (
-                    <button
-                      type="button"
-                      disabled={busyAction !== null}
-                      onClick={() => void onUninstallCloudflared()}
-                      className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
-                    >
-                      卸载
-                    </button>
-                  )}
-                </>
               )}
             </div>
           }
         />
-        <div className="px-3.5 py-2.5 text-[12px] text-slate-500 dark:text-slate-400">
-          用于自托管公网直连，无需云服务器即可让网页版 AI 安全访问本机。
-        </div>
-      </SectionCard>
 
-      {/* 4. Cloudflare Tunnel */}
-      <SectionCard title="Cloudflare Tunnel">
         <SettingRow
           label="公网地址"
           description={

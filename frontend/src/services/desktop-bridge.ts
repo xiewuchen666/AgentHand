@@ -1,6 +1,7 @@
 import type {
   AgentHandConfig,
   CloudflaredInfo,
+  CloudflaredUpdateResult,
   DesktopSnapshot,
   EndpointTestResult,
   RuntimeAnalytics,
@@ -21,6 +22,7 @@ interface WailsDesktopBinding {
   GenerateAuthToken: () => Promise<string>;
   RegenerateCredential: (kind: string) => Promise<DesktopSnapshot>;
   RefreshCloudflared: () => Promise<CloudflaredInfo>;
+  CheckAndUpdateCloudflared: () => Promise<CloudflaredUpdateResult>;
   InstallCloudflared: () => Promise<CloudflaredInfo>;
   UninstallCloudflared: () => Promise<CloudflaredInfo>;
   TestPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
@@ -187,6 +189,20 @@ export const desktopBridge = {
       return { installed: false, managed: false };
     }
     return app.RefreshCloudflared();
+  },
+
+  /** 检查 cloudflared 最新版本，若有更新则直接下载安装 */
+  async checkAndUpdateCloudflared(): Promise<CloudflaredUpdateResult> {
+    const app = getWailsApp();
+    if (!app) {
+      return {
+        info: { installed: true, managed: true, version: '2026.9.1' },
+        latest_version: '2026.9.1',
+        updated: false,
+        message: 'Cloudflare Tunnel 当前已是最新版本（2026.9.1）。',
+      };
+    }
+    return app.CheckAndUpdateCloudflared();
   },
 
   /** 一键安装 cloudflared 组件 */

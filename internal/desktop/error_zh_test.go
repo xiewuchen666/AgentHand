@@ -47,3 +47,15 @@ func TestFormatUserErrorLocalizesCommonErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestCompareVersionSegments(t *testing.T) {
+	if compareVersionSegments("2026.9.1", "2026.10.0") != -1 {
+		t.Fatal("expected 2026.9.1 < 2026.10.0")
+	}
+	if compareVersionSegments("2026.10.0", "2026.9.1") != 1 {
+		t.Fatal("expected 2026.10.0 > 2026.9.1")
+	}
+	if compareVersionSegments("2026.9.1", "v2026.9.1") != 0 {
+		t.Fatal("expected equal versions")
+	}
+}

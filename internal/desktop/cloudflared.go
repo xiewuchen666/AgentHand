@@ -39,6 +39,14 @@ type EndpointTestResult struct {
 	Message    string `json:"message"`
 }
 
+// CloudflaredUpdateResult 描述检查并更新 cloudflared 的结果。
+type CloudflaredUpdateResult struct {
+	Info           CloudflaredInfo `json:"info"`
+	LatestVersion  string          `json:"latest_version,omitempty"`
+	Updated        bool            `json:"updated"`
+	Message        string          `json:"message"`
+}
+
 func managedCloudflaredPath(homeDir string) string {
 	name := "cloudflared"
 	if runtime.GOOS == "windows" {
@@ -154,6 +162,85 @@ func UninstallCloudflared(homeDir string) error {
 		return errors.New("卸载 cloudflared 失败，请先停止正在运行的隧道后重试。")
 	}
 	return nil
+}
+
+// FetchLatestCloudflaredVersion 通过 GitHub Release 重定向提取最新版本号，避免匿名 API 限流。
+func FetchLatestCloudflaredVersion(ctx context.Context) (string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodHead, "https://github.com/cloudflare/cloudflared/releases/latest", nil)
+	if err != nil {
+		return "", err
+	}
+	client := &http.Client{
+		Timeout: 12 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", errors.New("检查 cloudflared 最新版本失败，请检查网络连接。")
+	}
+	defer resp.Body.Close()
+
+	loc := strings.TrimSpace(resp.Header.Get("Location"))
+	if idx := strings.LastIndex(loc, "/tag/"); idx >= 0 {
+		tag := strings.TrimPrefix(strings.TrimSpace(loc[idx+len("/tag/"):]), "v")
+		if tag != "" {
+			return tag, nil
+		}
+	}
+	return "", errors.New("无法解析 cloudflared 最新版本号，请稍后重试。")
+}
+
+// compareVersionSegments 按点分数字比较版本号，a > b 返回 1，a < b 返回 -1，相等返回 0。
+func compareVersionSegments(a, b string) int {
+	clean := func(v string) []int {
+		v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+		if idx := strings.IndexAny(v, "-+"); idx >= 0 {
+			v = v[:idx]
+		}
+		parts := strings.Split(v, ".")
+		nums := make([]int, len(parts))
+		for i, p := range parts {
+			n := 0
+			for _, ch := range p {
+				if ch >= '0' && ch <= '9' {
+					n = n*10 + int(ch-'0')
+				} else {
+					break
+				}
+			}
+			nums[i] = n
+		}
+		return nums
+	}
+	va, vb := clean(a), clean(b)
+	maxLen := len(va)
+	if len(vb) > maxLen {
+		maxLen = len(vb)
+	}
+	for i := 0; i < maxLen; i++ {
+		na, nb := 0, 0
+		if i < len(va) {
+			na = va[i]
+		}
+		if i < len(vb) {
+			nb = vb[i]
+		}
+		if na > nb {
+			return 1
+		}
+		if na < nb {
+			return -1
+		}
+	}
+	return 0
 }
 
 func cloudflaredDownloadURL() (string, bool, error) {
