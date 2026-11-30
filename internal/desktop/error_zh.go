@@ -91,8 +91,9 @@ func formatUserError(err error) string {
 	}
 	if strings.Contains(lower, "http/2 connection is blocked") ||
 		strings.Contains(lower, "allow outbound tcp on port 7844") ||
-		strings.Contains(lower, "quic connection failed") {
-		return "无法连接到 Cloudflare 边缘节点（出站 7844 端口被当前代理/防火墙阻断），请将 cloudflared 加入代理直连/绕过列表或切换为系统代理模式后重试。"
+		strings.Contains(lower, "quic connection failed") ||
+		strings.Contains(lower, "failed to dial a quic connection") {
+		return "无法连接到 Cloudflare 边缘节点（出站 7844 端口被当前代理/防火墙阻断），请稍候自动回退或检查代理直连设置。"
 	}
 	if strings.Contains(lower, "timed out waiting for cloudflared quick tunnel url") {
 		return "等待 Cloudflare 临时隧道分配公网地址超时，请检查当前网络连通性或代理设置后重试。"

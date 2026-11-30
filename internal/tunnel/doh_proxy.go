@@ -2,6 +2,7 @@ package tunnel
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,12 @@ type dohJSONResponse struct {
 var dohJSONEndpoints = []string{
 	"https://cloudflare-dns.com/dns-query",
 	"https://dns.alidns.com/resolve",
+}
+
+var virtualInterfaceKeywords = []string{
+	"tun", "tap", "wintun", "xray", "clash", "mihomo", "sing", "v2ray", "meta",
+	"tailscale", "zerotier", "wireguard", "docker", "vethernet", "hyper-v",
+	"vmware", "virtualbox", "vbox", "wsl", "loopback", "teredo", "isatap",
 }
 
 // needsEdgeDiscoveryFallback 检测系统默认 DNS 能否解析 Cloudflare 隧道所需的 SRV 记录。
@@ -62,6 +69,100 @@ func resolveEdgeAddrsViaDoH(ctx context.Context) []string {
 		}
 	}
 	return result
+}
+
+// detectDirectPhysicalBindIP 在 TUN 代理接管默认路由时，探测可直接与 Cloudflare 7844 建立 TLS 握手的物理网卡 IPv4。
+// 通过显式绑定物理源 IP，可让 cloudflared 自动绕过阻断 7844 端口的 TUN 虚拟网卡，无需用户关闭代理。
+func detectDirectPhysicalBindIP(ctx context.Context, edgeAddrs []string) string {
+	if len(edgeAddrs) == 0 {
+		return ""
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	candidates := listPhysicalIPv4Candidates()
+	target := edgeAddrs[0]
+	for _, ip := range candidates {
+		if canReachEdgeDirectly(ctx, ip, target) {
+			return ip.String()
+		}
+	}
+	return ""
+}
+
+func listPhysicalIPv4Candidates() []net.IP {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []net.IP
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 ||
+			iface.Flags&net.FlagLoopback != 0 ||
+			iface.Flags&net.FlagPointToPoint != 0 {
+			continue
+		}
+		if isLikelyVirtualInterface(iface.Name) {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ipNet, ok := addr.(*net.IPNet)
+			if !ok || ipNet.IP == nil {
+				continue
+			}
+			v4 := ipNet.IP.To4()
+			if v4 == nil || v4.IsLoopback() || v4.IsLinkLocalUnicast() || v4.IsUnspecified() {
+				continue
+			}
+			// 跳过常见虚拟网桥/代理保留网段（如 198.18.0.0/15 FakeIP、100.64.0.0/10 CGNAT/Tailscale）。
+			if v4[0] == 198 && (v4[1] == 18 || v4[1] == 19) {
+				continue
+			}
+			out = append(out, v4)
+		}
+	}
+	return out
+}
+
+func isLikelyVirtualInterface(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	for _, kw := range virtualInterfaceKeywords {
+		if strings.Contains(lower, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+func canReachEdgeDirectly(ctx context.Context, localIP net.IP, edgeAddr string) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	dialer := &net.Dialer{
+		LocalAddr: &net.TCPAddr{IP: localIP},
+		Timeout:   2 * time.Second,
+	}
+	rawConn, err := dialer.DialContext(probeCtx, "tcp4", edgeAddr)
+	if err != nil {
+		return false
+	}
+	defer rawConn.Close()
+	_ = rawConn.SetDeadline(time.Now().Add(2 * time.Second))
+	// 做真实 TLS 握手探活以排除 TUN 虚拟网卡伪造 TCP SYN-ACK 的假连通；
+	// 实际隧道通信的证书校验仍由 cloudflared 严格执行，此处仅验证直连链路能完成 TLS 握手。
+	tlsConn := tls.Client(rawConn, &tls.Config{
+		ServerName:         "region1.v2.argotunnel.com",
+		NextProtos:         []string{"h2"},
+		InsecureSkipVerify: true, //nolint:gosec // 仅做物理网卡 7844 端口可达性探活，不传输任何业务数据
+	})
+	if err := tlsConn.HandshakeContext(probeCtx); err != nil {
+		return false
+	}
+	_ = tlsConn.Close()
+	return true
 }
 
 func queryDoHARecords(ctx context.Context, client *http.Client, host string) []string {

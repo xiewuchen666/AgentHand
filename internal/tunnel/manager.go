@@ -132,14 +132,18 @@ func (m *Manager) Start(parentCtx context.Context, cfg config.Config) (Status, e
 		parentCtx = context.Background()
 	}
 
-	// 若系统 DNS 无法解析 Cloudflare SRV 记录（常见于代理 TUN/FakeDNS），改用 DoH 解析边缘 IP 直接传入 --edge。
+	// 若系统 DNS 无法解析 Cloudflare SRV 记录（常见于代理 TUN/FakeDNS），改用 DoH 解析边缘 IP 并探测物理网卡直连源地址。
 	var fallbackEdges []string
+	var edgeBindIP string
 	if needsEdgeDiscoveryFallback(parentCtx) {
 		fallbackEdges = resolveEdgeAddrsViaDoH(parentCtx)
+		if strings.TrimSpace(os.Getenv("TUNNEL_EDGE_BIND_ADDRESS")) == "" {
+			edgeBindIP = detectDirectPhysicalBindIP(parentCtx, fallbackEdges)
+		}
 	}
 
 	targetURL := fmt.Sprintf("http://127.0.0.1:%d", cfg.Port)
-	args, expectedPublicURL, cleanToken, err := m.buildArgs(cfg, targetURL, fallbackEdges)
+	args, expectedPublicURL, cleanToken, err := m.buildArgs(cfg, targetURL, fallbackEdges, edgeBindIP)
 	if err != nil {
 		m.setError(cfg.TunnelMode, err)
 		return m.Status(), err
@@ -318,7 +322,7 @@ func (m *Manager) setError(mode config.TunnelMode, err error) {
 	}
 }
 
-func (m *Manager) buildArgs(cfg config.Config, targetURL string, fallbackEdges []string) ([]string, string, string, error) {
+func (m *Manager) buildArgs(cfg config.Config, targetURL string, fallbackEdges []string, edgeBindIP string) ([]string, string, string, error) {
 	tunnelDir := filepath.Join(m.homeDir, "tunnel")
 	if err := os.MkdirAll(tunnelDir, 0o700); err != nil {
 		return nil, "", "", fmt.Errorf("create tunnel dir: %w", err)
@@ -332,6 +336,9 @@ func (m *Manager) buildArgs(cfg config.Config, targetURL string, fallbackEdges [
 	baseArgs := []string{"--config", configPath, "tunnel", "--no-autoupdate"}
 	if strings.TrimSpace(os.Getenv("TUNNEL_TRANSPORT_PROTOCOL")) == "" {
 		baseArgs = append(baseArgs, "--protocol", "auto")
+	}
+	if trimmedBind := strings.TrimSpace(edgeBindIP); trimmedBind != "" {
+		baseArgs = append(baseArgs, "--edge-bind-address", trimmedBind)
 	}
 	for _, edge := range fallbackEdges {
 		if trimmed := strings.TrimSpace(edge); trimmed != "" {
@@ -395,12 +402,20 @@ func (m *Manager) scanOutput(reader io.Reader, urlCh chan<- string, onConnected 
 
 func isActionableCloudflaredError(line string) bool {
 	lower := strings.ToLower(line)
-	if strings.Contains(lower, "failed to fetch features") {
+	// 忽略 cloudflared 非致命提示与多行诊断帮助碎片，避免自动回退直连前误报红条。
+	if strings.Contains(lower, "failed to fetch features") ||
+		strings.Contains(lower, "please try the following") ||
+		strings.Contains(lower, "ensure that") ||
+		strings.Contains(lower, "run your system's equivalent") ||
+		strings.Contains(lower, "see github issue") ||
+		strings.Contains(lower, "for example, you could use") ||
+		strings.Contains(lower, "developers.cloudflare.com/1.1.1.1") {
 		return false
 	}
 	return strings.Contains(lower, "provided tunnel token is not valid") ||
 		strings.Contains(lower, "http/2 connection is blocked") ||
 		strings.Contains(lower, "allow outbound tcp on port 7844") ||
+		strings.Contains(lower, "failed to dial a quic connection") ||
 		strings.Contains(lower, "unable to establish connection") ||
 		strings.Contains(lower, "error looking up cloudflare edge ips") ||
 		strings.Contains(lower, "could not lookup srv records") ||
