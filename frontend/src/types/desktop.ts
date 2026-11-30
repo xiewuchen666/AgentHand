@@ -28,6 +28,7 @@ export interface AgentHandConfig {
   tunnel_token?: string;
   tunnel_public_url?: string;
   tunnel_cloudflared_path?: string;
+  update_repo?: string;
   trusted_proxy_cidrs?: string[];
 }
 
@@ -193,6 +194,33 @@ export interface ExtensionDetails {
   plugins: PluginItemSummary[];
   mcp_servers: MCPServerSummary[];
   tasks: TaskItemSummary[];
+}
+
+/** macOS 单项系统或文件夹隐私权限状态 */
+export interface MacPermissionItem {
+  id: string;
+  title: string;
+  description: string;
+  status: 'granted' | 'denied' | 'manual' | 'missing';
+  status_label: string;
+  settings_key: string;
+}
+
+/** 跨平台运行权限状态快照 */
+export interface PermissionSnapshot {
+  platform: string;
+  is_elevated: boolean;
+  mac_items?: MacPermissionItem[];
+}
+
+/** GitHub Releases 检查更新结果 */
+export interface AppUpdateResult {
+  has_update: boolean;
+  current_version: string;
+  latest_version?: string;
+  release_url?: string;
+  repo?: string;
+  message: string;
 }
 
 /** 活动页实时分析数据 */

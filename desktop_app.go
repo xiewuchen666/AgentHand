@@ -187,3 +187,38 @@ func (a *DesktopApp) DeleteRecallEntry(path string) error {
 func (a *DesktopApp) DeleteTask(id string) error {
 	return a.manager.DeleteTask(id)
 }
+
+// GetPermissions 返回当前系统平台的权限快照（Windows 管理员状态 / macOS 隐私权限项）。
+func (a *DesktopApp) GetPermissions() desktop.PermissionSnapshot {
+	return desktop.GetPermissionSnapshot()
+}
+
+// SetAdminMode 切换 Windows 管理员权限并以新权限重启应用。
+func (a *DesktopApp) SetAdminMode(enabled bool) error {
+	relaunching, err := desktop.RelaunchWithAdminMode(enabled)
+	if err != nil {
+		return err
+	}
+	if relaunching {
+		_ = a.manager.Stop()
+		go func() {
+			a.QuitApp()
+		}()
+	}
+	return nil
+}
+
+// OpenSystemPermission 打开 macOS 对应隐私与安全系统设置面板。
+func (a *DesktopApp) OpenSystemPermission(pane string) error {
+	return desktop.OpenSystemPermissionPane(pane)
+}
+
+// CheckAppUpdate 查询 GitHub Releases 检测新版本。
+func (a *DesktopApp) CheckAppUpdate() (desktop.AppUpdateResult, error) {
+	return a.manager.CheckAppUpdate(a.ctx)
+}
+
+// OpenExternalURL 使用系统默认浏览器打开外部链接（如 GitHub Release 下载页）。
+func (a *DesktopApp) OpenExternalURL(rawURL string) error {
+	return desktop.OpenExternalURL(rawURL)
+}

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -17,6 +18,10 @@ import (
 var frontendAssets embed.FS
 
 func main() {
+	// 切换管理员权限重启时给旧进程留出释放单实例锁与端口的缓冲时间。
+	if slices.Contains(os.Args[1:], "--relaunch") {
+		time.Sleep(700 * time.Millisecond)
+	}
 	background := slices.Contains(os.Args[1:], "--background")
 	desktopApp, err := NewDesktopApp(background)
 	if err != nil {

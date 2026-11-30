@@ -69,6 +69,7 @@ type Config struct {
 	TunnelToken                  string            `json:"tunnel_token,omitempty"`
 	TunnelPublicURL              string            `json:"tunnel_public_url,omitempty"`
 	TunnelCloudflaredPath        string            `json:"tunnel_cloudflared_path,omitempty"`
+	UpdateRepo                   string            `json:"update_repo,omitempty"`
 	Stdio                        bool              `json:"-"`
 	TrustedProxyCIDRs            []string          `json:"trusted_proxy_cidrs,omitempty"`
 }

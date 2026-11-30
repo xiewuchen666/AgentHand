@@ -1,11 +1,13 @@
 import type {
   AgentHandConfig,
+  AppUpdateResult,
   CloudflaredInfo,
   CloudflaredUpdateResult,
   DesktopSnapshot,
   DirectoryKind,
   EndpointTestResult,
   ExtensionDetails,
+  PermissionSnapshot,
   RuntimeAnalytics,
   TunnelMode,
   TunnelStatus,
@@ -33,6 +35,11 @@ interface WailsDesktopBinding {
   GetExtensionDetails: () => Promise<ExtensionDetails>;
   DeleteRecallEntry: (path: string) => Promise<void>;
   DeleteTask: (id: string) => Promise<void>;
+  GetPermissions: () => Promise<PermissionSnapshot>;
+  SetAdminMode: (enabled: boolean) => Promise<void>;
+  OpenSystemPermission: (pane: string) => Promise<void>;
+  CheckAppUpdate: () => Promise<AppUpdateResult>;
+  OpenExternalURL: (rawURL: string) => Promise<void>;
   QuitApp: () => Promise<void>;
 }
 
@@ -280,6 +287,56 @@ export const desktopBridge = {
       return;
     }
     await app.DeleteTask(id);
+  },
+
+  /** 获取当前平台权限快照 */
+  async getPermissions(): Promise<PermissionSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return { platform: 'windows', is_elevated: false };
+    }
+    return app.GetPermissions();
+  },
+
+  /** 切换 Windows 管理员权限并以新权限重启 */
+  async setAdminMode(enabled: boolean): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      return;
+    }
+    await app.SetAdminMode(enabled);
+  },
+
+  /** 打开 macOS 对应隐私与安全系统设置面板 */
+  async openSystemPermission(pane: string): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      return;
+    }
+    await app.OpenSystemPermission(pane);
+  },
+
+  /** 检查 GitHub Releases 最新版本 */
+  async checkAppUpdate(): Promise<AppUpdateResult> {
+    const app = getWailsApp();
+    if (!app) {
+      return {
+        has_update: false,
+        current_version: '0.0.0-preview',
+        message: '当前为浏览器预览模式。',
+      };
+    }
+    return app.CheckAppUpdate();
+  },
+
+  /** 使用默认浏览器打开外部链接 */
+  async openExternalURL(rawURL: string): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      window.open(rawURL, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    await app.OpenExternalURL(rawURL);
   },
 
   /** 彻底退出桌面应用 */

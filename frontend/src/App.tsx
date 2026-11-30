@@ -80,6 +80,7 @@ export function App() {
               onChangeTheme={setTheme}
               onSaveConfig={runtime.saveConfig}
               onToggleAutoStart={runtime.toggleAutoStart}
+              onOpenDirectory={runtime.openDirectory}
             />
           )}
         </>
