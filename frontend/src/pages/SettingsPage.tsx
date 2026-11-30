@@ -53,14 +53,9 @@ export function SettingsPage({
   const [permissions, setPermissions] = useState<PermissionSnapshot | null>(null);
   const [permBusy, setPermBusy] = useState(false);
   const [permError, setPermError] = useState<string | null>(null);
-  const [updateRepo, setUpdateRepo] = useState(snapshot.config.update_repo ?? '');
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<AppUpdateResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setUpdateRepo(snapshot.config.update_repo ?? '');
-  }, [snapshot.config.update_repo]);
 
   const loadPermissions = useCallback(async () => {
     try {
@@ -108,24 +103,10 @@ export function SettingsPage({
     [onSaveConfig, snapshot.config],
   );
 
-  const handleSaveUpdateRepo = useCallback(async () => {
-    await onSaveConfig({
-      ...snapshot.config,
-      update_repo: updateRepo.trim(),
-    });
-  }, [onSaveConfig, snapshot.config, updateRepo]);
-
   const handleCheckUpdate = useCallback(async () => {
     setCheckingUpdate(true);
     setUpdateError(null);
     try {
-      // 若用户刚修改了仓库地址但还没点保存，先同步持久化再检测。
-      if (updateRepo.trim() !== (snapshot.config.update_repo ?? '').trim()) {
-        await onSaveConfig({
-          ...snapshot.config,
-          update_repo: updateRepo.trim(),
-        });
-      }
       const res = await desktopBridge.checkAppUpdate();
       setUpdateResult(res);
     } catch (error) {
@@ -133,7 +114,7 @@ export function SettingsPage({
     } finally {
       setCheckingUpdate(false);
     }
-  }, [onSaveConfig, snapshot.config, updateRepo]);
+  }, []);
 
   const isMac = (permissions?.platform ?? snapshot.os) === 'darwin';
 
@@ -410,29 +391,6 @@ export function SettingsPage({
               )}
             </div>
           )}
-
-          <div className="space-y-2 px-3.5 py-3">
-            <div className="text-[12.5px] font-medium text-slate-700 dark:text-slate-200">
-              GitHub 更新仓库
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                value={updateRepo}
-                onChange={(e) => setUpdateRepo(e.target.value)}
-                placeholder="例如 yourname/AgentHand"
-                className="h-8 flex-1 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 font-mono text-[12px] outline-none focus:border-blue-500 select-text"
-              />
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void handleSaveUpdateRepo()}
-                className="inline-flex h-8 items-center rounded-[7px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
-              >
-                保存
-              </button>
-            </div>
-          </div>
 
           <SettingRow
             label="运行平台"

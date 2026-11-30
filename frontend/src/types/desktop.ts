@@ -28,7 +28,6 @@ export interface AgentHandConfig {
   tunnel_token?: string;
   tunnel_public_url?: string;
   tunnel_cloudflared_path?: string;
-  update_repo?: string;
   trusted_proxy_cidrs?: string[];
 }
 

@@ -26,20 +26,14 @@ type AppUpdateResult struct {
 	Message        string `json:"message"`
 }
 
-// CheckAppUpdate 查询配置的 GitHub 仓库最新 Release 并对比当前版本号。
+// CheckAppUpdate 查询内置官方 GitHub 仓库最新 Release 并对比当前版本号。
 func (m *Manager) CheckAppUpdate(ctx context.Context) (AppUpdateResult, error) {
-	m.mu.RLock()
-	repo := strings.TrimSpace(m.cfg.UpdateRepo)
-	m.mu.RUnlock()
-
-	if repo == "" {
-		repo = strings.TrimSpace(buildinfo.GitHubRepo)
-	}
+	repo := strings.TrimSpace(buildinfo.GitHubRepo)
 	current := buildinfo.Version
 	if repo == "" {
 		return AppUpdateResult{
 			CurrentVersion: current,
-			Message:        "尚未配置 GitHub 更新仓库，请先在下方填写仓库名（格式如 owner/AgentHand）。",
+			Message:        "当前为本地开发构建，发布至 GitHub 仓库后将自动启用更新检测。",
 		}, nil
 	}
 	repo = strings.TrimPrefix(repo, "https://github.com/")
