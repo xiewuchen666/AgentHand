@@ -97,17 +97,17 @@ func (m *Manager) Start(parentCtx context.Context) error {
 
 	if err := cfg.Normalize(); err != nil {
 		m.failStart(err)
-		return err
+		return wrapUserError(err)
 	}
 	if err := cfg.ValidateAuth(); err != nil {
 		m.failStart(err)
-		return err
+		return wrapUserError(err)
 	}
 
 	rt, err := app.NewRuntime(cfg)
 	if err != nil {
 		m.failStart(err)
-		return err
+		return wrapUserError(err)
 	}
 	server := mcp.NewServer(rt, cfg)
 
@@ -136,7 +136,7 @@ func (m *Manager) Start(parentCtx context.Context) error {
 		if m.serverDone == done {
 			m.running = false
 			if serveErr != nil && runCtx.Err() == nil {
-				m.lastError = serveErr.Error()
+				m.lastError = formatUserError(serveErr)
 				slog.Error("desktop embedded HTTP server stopped with error", "error", serveErr)
 			}
 		}
@@ -160,7 +160,7 @@ func (m *Manager) failStart(err error) {
 	m.starting = false
 	m.running = false
 	if err != nil {
-		m.lastError = err.Error()
+		m.lastError = formatUserError(err)
 	}
 }
 
@@ -226,13 +226,13 @@ func (m *Manager) SaveAndApplyConfig(ctx context.Context, next config.Config) (S
 		next.AgentHandDefaultDir = prevDefault
 	}
 	if err := next.Normalize(); err != nil {
-		return m.Snapshot(), err
+		return m.Snapshot(), wrapUserError(err)
 	}
 	if err := next.ValidateAuth(); err != nil {
-		return m.Snapshot(), err
+		return m.Snapshot(), wrapUserError(err)
 	}
 	if err := config.SavePersisted(next); err != nil {
-		return m.Snapshot(), err
+		return m.Snapshot(), wrapUserError(err)
 	}
 
 	m.mu.Lock()
@@ -272,7 +272,11 @@ func (m *Manager) StartTunnel(ctx context.Context, mode string, token, publicURL
 	m.mu.Unlock()
 
 	_ = config.SavePersisted(cfg)
-	return tMgr.Start(ctx, cfg)
+	status, startErr := tMgr.Start(ctx, cfg)
+	if status.LastError != "" {
+		status.LastError = formatUserError(errors.New(status.LastError))
+	}
+	return status, wrapUserError(startErr)
 }
 
 // StopTunnel 停止当前运行的 Cloudflare Tunnel 并将持久化模式切回 none。
@@ -286,7 +290,11 @@ func (m *Manager) StopTunnel() (tunnel.Status, error) {
 
 	_ = config.SavePersisted(cfg)
 	if err := tMgr.Stop(); err != nil {
-		return tMgr.Status(), err
+		st := tMgr.Status()
+		if st.LastError != "" {
+			st.LastError = formatUserError(errors.New(st.LastError))
+		}
+		return st, wrapUserError(err)
 	}
 	return tMgr.Status(), nil
 }
@@ -315,6 +323,9 @@ func (m *Manager) Snapshot() Snapshot {
 	var tunnelStatus tunnel.Status
 	if tMgr != nil {
 		tunnelStatus = tMgr.Status()
+		if tunnelStatus.LastError != "" {
+			tunnelStatus.LastError = formatUserError(errors.New(tunnelStatus.LastError))
+		}
 	}
 	cloudflaredPath, _ := tunnel.ResolveBinary(cfg.TunnelCloudflaredPath, cfg.AgentHandHome)
 

@@ -167,8 +167,17 @@ export function HomePage({
         </div>
 
         {snapshot.last_error && (
-          <div className="border-t border-rose-200 bg-rose-50/80 px-5 py-2 text-[12px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
-            异常信息：{snapshot.last_error}
+          <div className="flex items-center justify-between gap-3 border-t border-rose-200 bg-rose-50/80 px-5 py-2.5 text-[12px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+            <span className="leading-relaxed">异常信息：{snapshot.last_error}</span>
+            {snapshot.last_error.includes('端口') && (
+              <button
+                type="button"
+                onClick={() => onNavigate('settings')}
+                className="shrink-0 rounded-[6px] border border-rose-300 bg-white/80 px-2.5 py-1 text-[11.5px] font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200 dark:hover:bg-rose-900 cursor-pointer"
+              >
+                去更换端口
+              </button>
+            )}
           </div>
         )}
       </section>
