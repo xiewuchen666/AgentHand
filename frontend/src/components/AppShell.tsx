@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Activity, Blocks, Home, Link2, Settings, X } from 'lucide-react';
+import { Blocks, Home, Link2, Settings, X } from 'lucide-react';
 import appIconUrl from '../assets/agenthand-icon-1024.png';
 import type { NavTab } from '../types/desktop';
 
@@ -17,7 +17,6 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Home }> = [
   { id: 'home', label: '主页', icon: Home },
   { id: 'connections', label: '连接', icon: Link2 },
   { id: 'capabilities', label: '能力', icon: Blocks },
-  { id: 'activity', label: '活动', icon: Activity },
   { id: 'settings', label: '设置', icon: Settings },
 ];
 

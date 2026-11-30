@@ -1,217 +1,392 @@
-import { ChevronRight, Copy, Play, RefreshCw, Square } from 'lucide-react';
+import {
+  Blocks,
+  Check,
+  ChevronRight,
+  Copy,
+  FolderOpen,
+  Link2,
+  Play,
+  RefreshCw,
+  Settings,
+  Square,
+} from 'lucide-react';
 import { useCallback, useState } from 'react';
+import appIconUrl from '../assets/agenthand-icon-1024.png';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
 import { StatusBadge } from '../components/StatusBadge';
-import type { DesktopSnapshot, NavTab } from '../types/desktop';
+import type { DesktopSnapshot, NavTab, RuntimeAnalytics } from '../types/desktop';
 
 interface HomePageProps {
   snapshot: DesktopSnapshot;
+  analytics: RuntimeAnalytics | null;
+  lastUpdated: string;
   busyAction: string | null;
   onStart: () => Promise<void>;
   onStop: () => Promise<void>;
   onRestart: () => Promise<void>;
+  onRefreshAnalytics: () => Promise<void>;
+  onOpenDirectory: (kind: 'home' | 'default' | 'recall' | 'logs') => Promise<void>;
   onNavigate: (tab: NavTab) => void;
 }
 
 /**
- * 主页：汇总 AgentHand 整体运行状态、公网直连状态、核心能力概览与快捷入口
- * @param props 运行状态快照与服务控制回调
+ * 将字节数格式化为易读 MB 文案
+ * @param bytes 字节数
+ * @returns 格式化字符串
+ */
+function formatMegabytes(bytes?: number): string {
+  if (!bytes || bytes <= 0) {
+    return '0.0 MB';
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
+ * 主页：品牌控制头 + 三列快捷导航 + 合并后的实时活动与运行资源监控
+ * @param props 运行快照、活动分析数据与操作回调
  * @returns 主页组件
  */
 export function HomePage({
   snapshot,
+  analytics,
+  lastUpdated,
   busyAction,
   onStart,
   onStop,
   onRestart,
+  onRefreshAnalytics,
+  onOpenDirectory,
   onNavigate,
 }: HomePageProps) {
   const [copiedLocal, setCopiedLocal] = useState(false);
 
-  const handleCopyLocal = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(snapshot.local_mcp_url);
-      setCopiedLocal(true);
-      window.setTimeout(() => setCopiedLocal(false), 1800);
-    } catch {
-      // 忽略剪贴板权限受限时的异常
-    }
-  }, [snapshot.local_mcp_url]);
+  const handleCopyEndpoint = useCallback(
+    async (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      const targetUrl = snapshot.public_mcp_url || snapshot.local_mcp_url;
+      try {
+        await navigator.clipboard.writeText(targetUrl);
+        setCopiedLocal(true);
+        window.setTimeout(() => setCopiedLocal(false), 1800);
+      } catch {
+        // 忽略受限剪贴板环境下的异常
+      }
+    },
+    [snapshot.local_mcp_url, snapshot.public_mcp_url],
+  );
 
   const toolCount = snapshot.overview?.tools_count ?? (snapshot.config.browser_enabled ? 26 : 23);
   const recallCount = snapshot.overview?.recall?.count ?? 0;
   const skillCount = snapshot.overview?.skills?.count ?? 0;
   const mcpCount = snapshot.overview?.mcp?.count ?? 0;
 
+  const toolStats = analytics?.tool_stats ?? [];
+  const recentCalls = analytics?.recent_calls ?? [];
+  const proc = analytics?.process;
+
+  const versionLabel = `v${snapshot.version.replace(/^v/, '')}`;
+  const connectionSummary =
+    snapshot.tunnel.running && snapshot.tunnel.public_url
+      ? snapshot.tunnel.mode === 'quick'
+        ? 'Cloudflare 临时隧道在线'
+        : 'Cloudflare 固定隧道在线'
+      : snapshot.public_mcp_url
+        ? '已配置公网反代地址'
+        : `仅本机监听 :${snapshot.config.port}`;
+
   return (
-    <div className="space-y-6">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-[20px] font-semibold tracking-tight">主页</h1>
-          <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
-            管理本机 AgentHand MCP 服务与直连通道。
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {snapshot.running ? (
-            <>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void onRestart()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 text-[12.5px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${busyAction === 'restart' ? 'animate-spin' : ''}`} />
-                重启
-              </button>
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void onStop()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-slate-900 px-3.5 text-[12.5px] font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white disabled:opacity-50 cursor-pointer"
-              >
-                <Square className="h-3.5 w-3.5" />
-                停止服务
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void onStart()}
-              className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-blue-600 px-3.5 text-[12.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-            >
-              <Play className="h-3.5 w-3.5" />
-              启动服务
-            </button>
-          )}
-        </div>
-      </header>
-
-      <SectionCard title="运行概览">
-        <SettingRow
-          label="AgentHand 运行时"
-          description={
-            snapshot.last_error
-              ? snapshot.last_error
-              : snapshot.running
-                ? `已就绪，对外暴露 ${toolCount} 个 MCP 工具`
-                : '服务已停止，点击右上角「启动服务」恢复接入'
-          }
-          right={
-            snapshot.last_error ? (
-              <StatusBadge tone="red" label="运行异常" />
-            ) : snapshot.running ? (
-              <StatusBadge tone="green" label="正在运行" />
-            ) : (
-              <StatusBadge tone="gray" label="已停止" />
-            )
-          }
-        />
-
-        <SettingRow
-          label="本机 MCP 地址"
-          description={snapshot.local_mcp_url}
-          right={
-            <button
-              type="button"
-              onClick={() => void handleCopyLocal()}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] px-2.5 text-[12px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              {copiedLocal ? '已复制' : '复制'}
-            </button>
-          }
-        />
-
-        <SettingRow
-          label="公网直连"
-          description={
-            snapshot.tunnel.running && snapshot.tunnel.public_url
-              ? `${snapshot.tunnel.public_url}/mcp`
-              : snapshot.public_mcp_url
-                ? snapshot.public_mcp_url
-                : '当前仅本机回环可用；可启用 Cloudflare Tunnel 或自有域名反代'
-          }
-          onClick={() => onNavigate('connections')}
-          right={
-            <>
-              {snapshot.tunnel.running ? (
-                <StatusBadge
-                  tone="green"
-                  label={snapshot.tunnel.mode === 'quick' ? '临时隧道已连接' : '固定隧道已连接'}
-                />
-              ) : snapshot.public_mcp_url ? (
-                <StatusBadge tone="blue" label="已配置公网地址" />
-              ) : (
-                <StatusBadge tone="gray" label="仅本机" />
-              )}
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </>
-          }
-        />
-      </SectionCard>
-
-      <SectionCard
-        title="能力状态"
-        action={
-          <button
-            type="button"
-            onClick={() => onNavigate('capabilities')}
-            className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
-          >
-            管理能力
-          </button>
-        }
-      >
-        <SettingRow
-          label="浏览器自动化"
-          description="通过 CDP 拉起独立 Chromium 或复用已有登录态"
-          right={
-            <StatusBadge
-              tone={snapshot.config.browser_enabled ? 'green' : 'gray'}
-              label={snapshot.config.browser_enabled ? '已启用' : '未启用'}
+    <div className="space-y-5">
+      {/* 顶部品牌区：Logo、版本、标语、运行状态与启停主按钮 */}
+      <section className="overflow-hidden rounded-[12px] border border-[var(--border-subtle)] bg-[var(--surface-card)]">
+        <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <img
+              src={appIconUrl}
+              alt="AgentHand"
+              className="h-12 w-12 shrink-0 rounded-[11px] object-cover shadow-xs"
             />
-          }
-        />
-        <SettingRow
-          label="本地 Recall 记忆库"
-          description={`已保存 ${recallCount} 条本地 Markdown / 记忆卡片（~/.agenthand/recall）`}
-          right={<StatusBadge tone="blue" label="纯本地" />}
-        />
-        <SettingRow
-          label="扩展生态"
-          description={`受管 Skills ${skillCount} 个 · 动态 MCP ${mcpCount} 个`}
-          onClick={() => onNavigate('capabilities')}
-          right={<ChevronRight className="h-4 w-4 text-slate-400" />}
-        />
-      </SectionCard>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-[19px] font-semibold tracking-tight leading-none">
+                  AgentHand
+                </h1>
+                <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {versionLabel}
+                </span>
+                {snapshot.last_error ? (
+                  <StatusBadge tone="red" label="运行异常" />
+                ) : snapshot.running ? (
+                  <StatusBadge tone="green" label="正在运行" />
+                ) : (
+                  <StatusBadge tone="gray" label="已停用" />
+                )}
+              </div>
+              <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
+                赋予AI一双万能的手
+              </p>
+            </div>
+          </div>
 
-      <div className="flex items-center gap-4 pt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
-        <button
-          type="button"
+          <div className="flex items-center gap-2 shrink-0">
+            {snapshot.running ? (
+              <>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onRestart()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-3 text-[12.5px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`h-3.5 w-3.5 ${busyAction === 'restart' ? 'animate-spin' : ''}`}
+                  />
+                  重启
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onStop()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-slate-900 px-3.5 text-[12.5px] font-medium text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white disabled:opacity-50 cursor-pointer"
+                >
+                  <Square className="h-3.5 w-3.5" />
+                  停用
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void onStart()}
+                className="inline-flex h-8 items-center gap-1.5 rounded-[7px] bg-blue-600 px-4 text-[12.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+              >
+                <Play className="h-3.5 w-3.5" />
+                启动
+              </button>
+            )}
+          </div>
+        </div>
+
+        {snapshot.last_error && (
+          <div className="border-t border-rose-200 bg-rose-50/80 px-5 py-2 text-[12px] text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/50 dark:text-rose-300">
+            异常信息：{snapshot.last_error}
+          </div>
+        )}
+      </section>
+
+      {/* 重新规划的 3 列快捷按键导航卡片 */}
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div
+          role="button"
+          tabIndex={0}
           onClick={() => onNavigate('connections')}
-          className="hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              onNavigate('connections');
+            }
+          }}
+          className="group flex flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 text-left transition-colors hover:border-blue-400/60 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 cursor-pointer"
         >
-          配置公网隧道 →
-        </button>
+          <div className="flex items-center justify-between">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-blue-500/10 text-blue-600 dark:text-blue-400">
+              <Link2 className="h-4 w-4" />
+            </span>
+            <button
+              type="button"
+              onClick={(e) => void handleCopyEndpoint(e)}
+              className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+              title="复制当前 MCP 接入地址"
+            >
+              {copiedLocal ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
+              {copiedLocal ? '已复制' : '复制地址'}
+            </button>
+          </div>
+          <div className="mt-3">
+            <div className="flex items-center justify-between text-[13px] font-semibold">
+              <span>连接与穿透</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+            </div>
+            <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+              {connectionSummary}
+            </p>
+          </div>
+        </div>
+
         <button
           type="button"
-          onClick={() => onNavigate('activity')}
-          className="hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+          onClick={() => onNavigate('capabilities')}
+          className="group flex flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 text-left transition-colors hover:border-blue-400/60 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 cursor-pointer"
         >
-          查看调用活动 →
+          <div className="flex items-center justify-between w-full">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <Blocks className="h-4 w-4" />
+            </span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {toolCount} 个工具
+            </span>
+          </div>
+          <div className="mt-3 w-full">
+            <div className="flex items-center justify-between text-[13px] font-semibold">
+              <span>能力与记忆</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+            </div>
+            <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+              记忆 {recallCount} 条 · Skill {skillCount} · MCP {mcpCount}
+            </p>
+          </div>
         </button>
+
         <button
           type="button"
           onClick={() => onNavigate('settings')}
-          className="hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer"
+          className="group flex flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 text-left transition-colors hover:border-blue-400/60 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 cursor-pointer"
         >
-          修改端口与开机启动 →
+          <div className="flex items-center justify-between w-full">
+            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Settings className="h-4 w-4" />
+            </span>
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+              {snapshot.auto_start ? '自启已开' : '自启未开'}
+            </span>
+          </div>
+          <div className="mt-3 w-full">
+            <div className="flex items-center justify-between text-[13px] font-semibold">
+              <span>运行设置</span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400 transition-transform group-hover:translate-x-0.5" />
+            </div>
+            <p className="mt-0.5 truncate text-[11.5px] text-slate-500 dark:text-slate-400">
+              端口 {snapshot.config.port} · 日志 {snapshot.config.log_level}
+            </p>
+          </div>
         </button>
-      </div>
+      </section>
+
+      {/* 合并后的实时活动监控区 */}
+      <SectionCard
+        title="实时活动"
+        description="实时统计本机 MCP 工具调用元数据（不展示参数与敏感正文）"
+        action={
+          <div className="flex items-center gap-2.5">
+            {lastUpdated && (
+              <span className="text-[11.5px] text-slate-400">刷新于 {lastUpdated}</span>
+            )}
+            <button
+              type="button"
+              onClick={() => void onRefreshAnalytics()}
+              className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 text-[11.5px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              <RefreshCw className="h-3 w-3" />
+              刷新
+            </button>
+          </div>
+        }
+      >
+        <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)]">
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-slate-500 dark:text-slate-400">总调用次数</div>
+            <div className="mt-1 text-[20px] font-semibold font-mono">
+              {analytics?.total_calls ?? 0}
+            </div>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-slate-500 dark:text-slate-400">失败调用</div>
+            <div className="mt-1 text-[20px] font-semibold font-mono text-rose-600 dark:text-rose-400">
+              {analytics?.total_errors ?? 0}
+            </div>
+          </div>
+          <div className="px-4 py-3">
+            <div className="text-[12px] text-slate-500 dark:text-slate-400">进行中</div>
+            <div className="mt-1 text-[20px] font-semibold font-mono text-blue-600 dark:text-blue-400">
+              {analytics?.active_calls ?? 0}
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
+      <SectionCard title="最近调用">
+        {recentCalls.length === 0 ? (
+          <div className="px-4 py-6 text-center text-[12.5px] text-slate-400">
+            暂无工具调用记录。AI 客户端接入 AgentHand 后将在此实时显示。
+          </div>
+        ) : (
+          recentCalls.slice(0, 12).map((item, idx) => (
+            <SettingRow
+              key={`${item.tool}-${item.started_at}-${idx}`}
+              label={item.tool}
+              description={`${item.source} · ${item.started_at} · ${item.duration_ms.toFixed(1)} ms${
+                item.error_code ? ` · ${item.error_code}` : ''
+              }`}
+              right={
+                <StatusBadge
+                  tone={item.ok ? 'green' : 'red'}
+                  label={item.ok ? '成功' : '失败'}
+                />
+              }
+            />
+          ))
+        )}
+      </SectionCard>
+
+      {toolStats.length > 0 && (
+        <SectionCard title="工具统计">
+          {toolStats.map((stat) => (
+            <SettingRow
+              key={stat.tool}
+              label={stat.tool}
+              description={`P50 ${(stat.p50_ms ?? 0).toFixed(1)} ms · P95 ${(stat.p95_ms ?? 0).toFixed(1)} ms`}
+              right={
+                <span className="font-mono text-[12px] text-slate-600 dark:text-slate-300">
+                  {stat.calls} 次 / {stat.errors} 错
+                </span>
+              }
+            />
+          ))}
+        </SectionCard>
+      )}
+
+      <SectionCard title="运行资源与诊断目录">
+        <SettingRow
+          label="Go 堆内存 / 协程"
+          description={`Heap Alloc ${formatMegabytes(proc?.heap_alloc_bytes)} · Heap In Use ${formatMegabytes(proc?.heap_inuse_bytes)}`}
+          right={
+            <span className="font-mono text-[12px] text-slate-500 dark:text-slate-400">
+              {proc?.goroutines ?? 0} goroutines · GC {proc?.num_gc ?? 0}
+            </span>
+          }
+        />
+        <SettingRow
+          label="快捷目录"
+          description={`工作目录 ${snapshot.paths.default_dir}`}
+          right={
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void onOpenDirectory('default')}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] px-2.5 text-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                工作目录
+              </button>
+              <button
+                type="button"
+                onClick={() => void onOpenDirectory('home')}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] px-2.5 text-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                配置目录
+              </button>
+              <button
+                type="button"
+                onClick={() => void onOpenDirectory('recall')}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] px-2.5 text-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                记忆库
+              </button>
+            </div>
+          }
+        />
+      </SectionCard>
     </div>
   );
 }

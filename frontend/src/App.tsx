@@ -3,7 +3,6 @@ import { AppShell } from './components/AppShell';
 import { useAnalytics } from './hooks/useAnalytics';
 import { useDesktopRuntime } from './hooks/useDesktopRuntime';
 import { useTheme } from './hooks/useTheme';
-import { ActivityPage } from './pages/ActivityPage';
 import { CapabilitiesPage } from './pages/CapabilitiesPage';
 import { ConnectionsPage } from './pages/ConnectionsPage';
 import { HomePage } from './pages/HomePage';
@@ -18,9 +17,8 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const { theme, setTheme } = useTheme();
   const runtime = useDesktopRuntime();
-  const { analytics, lastUpdated, refresh: refreshAnalytics } = useAnalytics(
-    activeTab === 'activity',
-  );
+  // 活动监控已合并至主页，仅停留在主页时轮询实时分析数据
+  const { analytics, lastUpdated, refresh: refreshAnalytics } = useAnalytics(activeTab === 'home');
 
   const snapshot = runtime.snapshot;
 
@@ -42,10 +40,14 @@ export function App() {
           {activeTab === 'home' && (
             <HomePage
               snapshot={snapshot}
+              analytics={analytics}
+              lastUpdated={lastUpdated}
               busyAction={runtime.busyAction}
               onStart={runtime.startService}
               onStop={runtime.stopService}
               onRestart={runtime.restartService}
+              onRefreshAnalytics={refreshAnalytics}
+              onOpenDirectory={runtime.openDirectory}
               onNavigate={setActiveTab}
             />
           )}
@@ -67,15 +69,6 @@ export function App() {
               onOpenDirectory={runtime.openDirectory}
             />
           )}
-          {activeTab === 'activity' && (
-            <ActivityPage
-              snapshot={snapshot}
-              analytics={analytics}
-              lastUpdated={lastUpdated}
-              onRefresh={refreshAnalytics}
-              onOpenDirectory={runtime.openDirectory}
-            />
-          )}
           {activeTab === 'settings' && (
             <SettingsPage
               snapshot={snapshot}
@@ -91,4 +84,5 @@ export function App() {
     </AppShell>
   );
 }
+
 export default App;

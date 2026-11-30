@@ -1,5 +1,5 @@
-/** 一级导航标识，顺序固定为主页 / 连接 / 能力 / 活动 / 设置 */
-export type NavTab = 'home' | 'connections' | 'capabilities' | 'activity' | 'settings';
+/** 一级导航标识，顺序固定为主页 / 连接 / 能力 / 设置 */
+export type NavTab = 'home' | 'connections' | 'capabilities' | 'settings';
 
 /** 界面外观主题偏好 */
 export type ThemeMode = 'system' | 'light' | 'dark';
