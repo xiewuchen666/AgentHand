@@ -109,36 +109,37 @@ export interface DesktopSnapshot {
   paths: DirectoryPaths;
 }
 
-/** 单个工具的调用统计指标 */
+/** 单个工具的调用统计指标（与 Go observability.ToolStats 对齐） */
 export interface ToolStat {
   tool: string;
-  calls: number;
-  errors: number;
+  count: number;
+  error_count: number;
   error_rate?: number;
-  p50_ms?: number;
-  p95_ms?: number;
-  p99_ms?: number;
-  avg_ms?: number;
+  p50_duration_ms?: number;
+  p95_duration_ms?: number;
+  p99_duration_ms?: number;
 }
 
-/** 单次工具调用的安全元数据记录 */
+/** 单次工具调用的安全元数据记录（与 Go observability.ExecutionRecord 对齐） */
 export interface RecentToolCall {
+  id?: number;
   tool: string;
   source: string;
   started_at: string;
   duration_ms: number;
-  ok: boolean;
+  success: boolean;
   error_code?: string;
   error_category?: string;
 }
 
-/** Go 进程运行资源指标 */
+/** Go 进程运行资源指标（与 Go observability.ProcessSnapshot 对齐） */
 export interface ProcessMetrics {
   heap_alloc_bytes?: number;
   heap_inuse_bytes?: number;
+  heap_sys_bytes?: number;
   goroutines?: number;
-  num_gc?: number;
-  uptime_seconds?: number;
+  gc_cycles?: number;
+  uptime_ms?: number;
 }
 
 /** 可通过系统文件管理器打开的目录标识 */

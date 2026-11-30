@@ -43,6 +43,19 @@ function formatMegabytes(bytes?: number): string {
 }
 
 /**
+ * 将 RFC3339 时间戳格式化为本地时分秒，便于快速浏览最近调用
+ * @param raw 原始时间字符串
+ * @returns 本地时间字符串
+ */
+function formatCallTime(raw: string): string {
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) {
+    return raw;
+  }
+  return dt.toLocaleTimeString('zh-CN', { hour12: false });
+}
+
+/**
  * 主页：品牌控制头 + 三列快捷导航 + 合并后的实时活动与运行资源监控
  * @param props 运行快照、活动分析数据与操作回调
  * @returns 主页组件
@@ -172,7 +185,7 @@ export function HomePage({
             {snapshot.last_error.includes('端口') && (
               <button
                 type="button"
-                onClick={() => onNavigate('settings')}
+                onClick={() => onNavigate('connections')}
                 className="shrink-0 rounded-[6px] border border-rose-300 bg-white/80 px-2.5 py-1 text-[11.5px] font-medium text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200 dark:hover:bg-rose-900 cursor-pointer"
               >
                 去更换端口
@@ -320,15 +333,15 @@ export function HomePage({
         ) : (
           recentCalls.slice(0, 12).map((item, idx) => (
             <SettingRow
-              key={`${item.tool}-${item.started_at}-${idx}`}
+              key={`${item.id ?? idx}-${item.tool}-${item.started_at}`}
               label={item.tool}
-              description={`${item.source} · ${item.started_at} · ${item.duration_ms.toFixed(1)} ms${
+              description={`${item.source} · ${formatCallTime(item.started_at)} · ${item.duration_ms.toFixed(1)} ms${
                 item.error_code ? ` · ${item.error_code}` : ''
               }`}
               right={
                 <StatusBadge
-                  tone={item.ok ? 'green' : 'red'}
-                  label={item.ok ? '成功' : '失败'}
+                  tone={item.success ? 'green' : 'red'}
+                  label={item.success ? '成功' : '失败'}
                 />
               }
             />
@@ -342,10 +355,10 @@ export function HomePage({
             <SettingRow
               key={stat.tool}
               label={stat.tool}
-              description={`P50 ${(stat.p50_ms ?? 0).toFixed(1)} ms · P95 ${(stat.p95_ms ?? 0).toFixed(1)} ms`}
+              description={`P50 ${(stat.p50_duration_ms ?? 0).toFixed(1)} ms · P95 ${(stat.p95_duration_ms ?? 0).toFixed(1)} ms`}
               right={
                 <span className="font-mono text-[12px] text-slate-600 dark:text-slate-300">
-                  {stat.calls} 次 / {stat.errors} 错
+                  {stat.count} 次 / {stat.error_count} 错
                 </span>
               }
             />
@@ -359,7 +372,7 @@ export function HomePage({
           description={`Heap Alloc ${formatMegabytes(proc?.heap_alloc_bytes)} · Heap In Use ${formatMegabytes(proc?.heap_inuse_bytes)}`}
           right={
             <span className="font-mono text-[12px] text-slate-500 dark:text-slate-400">
-              {proc?.goroutines ?? 0} goroutines · GC {proc?.num_gc ?? 0}
+              {proc?.goroutines ?? 0} goroutines · GC {proc?.gc_cycles ?? 0}
             </span>
           }
         />
