@@ -350,6 +350,7 @@ func (m *Manager) startNamedSupervised(runCtx context.Context, done chan struct{
 			}
 			earlyTimer.Stop()
 			probeTicker.Stop()
+			childCancel()
 
 			if fatalErr != "" {
 				m.clearHandleIfCurrent(done, fatalErr)
