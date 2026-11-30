@@ -1,10 +1,19 @@
 package app
 
-// buildToolSpecs 统一管理工具公开顺序和能力分组。
-// Phase 1 注册核心上下文工具，Phase 2 依次接入其余 24 个工具能力域。
+// buildToolSpecs 按固定顺序注册 AgentHand 全部 26 个 MCP 工具。
 func buildToolSpecs() []ToolSpec {
 	specs := make([]ToolSpec, 0, 26)
-	specs = append(specs, contextToolSpecs()...)
+	specs = append(specs, contextToolSpecs()...)     // 2
+	specs = append(specs, fileToolSpecs()...)        // 4
+	specs = append(specs, commandToolSpecs()...)     // 3
+	specs = append(specs, taskManageToolSpecs()...)  // 2
+	specs = append(specs, skillToolSpecs()...)       // 1
+	specs = append(specs, pluginToolSpecs()...)      // 1
+	specs = append(specs, dynamicMCPToolSpecs()...)  // 4
+	specs = append(specs, imageToolSpecs()...)       // 1
+	specs = append(specs, recallToolSpecs()...)      // 4
+	specs = append(specs, browserToolSpecs()...)     // 3
+	specs = append(specs, publishToolSpecs()...)     // 1
 	return specs
 }
 
