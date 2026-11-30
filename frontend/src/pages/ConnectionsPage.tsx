@@ -292,9 +292,36 @@ export function ConnectionsPage({
         />
 
         <SettingRow
-          label="公网地址"
+          label={
+            <span className="inline-flex items-center gap-2">
+              <span>公网地址</span>
+              {snapshot.tunnel.running ? (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                    snapshot.tunnel.connected
+                      ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                      : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                  }`}
+                >
+                  <span
+                    className={`h-1.5 w-1.5 rounded-full ${
+                      snapshot.tunnel.connected ? 'bg-emerald-500' : 'bg-amber-500 animate-pulse'
+                    }`}
+                  />
+                  {snapshot.tunnel.connected ? '已连接' : '连接中'}
+                </span>
+              ) : (
+                publicEndpoint && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                    <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                    未运行
+                  </span>
+                )
+              )}
+            </span>
+          }
           description={
-            publicEndpoint || snapshot.tunnel.last_error || '未启用公网地址，请在下方生成临时地址或配置固定域名。'
+            publicEndpoint || '未启用公网地址，请在下方生成临时地址或配置固定域名。'
           }
           right={
             <div className="flex items-center gap-1.5">
@@ -327,6 +354,12 @@ export function ConnectionsPage({
             </div>
           }
         />
+
+        {snapshot.tunnel.last_error && (
+          <div className="bg-rose-50/70 px-3.5 py-2 text-[12px] text-rose-700 dark:bg-rose-950/40 dark:text-rose-300">
+            隧道状态异常：{snapshot.tunnel.last_error}
+          </div>
+        )}
 
         {testResult && (
           <div

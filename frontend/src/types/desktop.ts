@@ -34,6 +34,7 @@ export interface AgentHandConfig {
 /** Cloudflare Tunnel 实时状态 */
 export interface TunnelStatus {
   running: boolean;
+  connected?: boolean;
   mode: TunnelMode;
   public_url?: string;
   target_url?: string;

@@ -10,35 +10,57 @@ import (
 func TestBuildArgsQuickAndNamed(t *testing.T) {
 	mgr := NewManager(t.TempDir())
 
-	quickArgs, quickURL, err := mgr.buildArgs(config.Config{TunnelMode: config.TunnelModeQuick}, "http://127.0.0.1:8765")
+	quickArgs, quickURL, quickToken, err := mgr.buildArgs(config.Config{TunnelMode: config.TunnelModeQuick}, "http://127.0.0.1:8765", nil)
 	if err != nil {
 		t.Fatalf("quick buildArgs failed: %v", err)
 	}
-	if quickURL != "" {
-		t.Fatalf("expected empty expectedPublicURL for quick mode, got %q", quickURL)
+	if quickURL != "" || quickToken != "" {
+		t.Fatalf("expected empty expectedPublicURL/token for quick mode, got %q / %q", quickURL, quickToken)
 	}
 	joined := strings.Join(quickArgs, " ")
-	if !strings.Contains(joined, "tunnel --no-autoupdate --url http://127.0.0.1:8765") {
+	if !strings.Contains(joined, "tunnel --no-autoupdate --protocol auto --url http://127.0.0.1:8765") {
 		t.Fatalf("unexpected quick args: %s", joined)
 	}
 
-	if _, _, err := mgr.buildArgs(config.Config{TunnelMode: config.TunnelModeNamed}, "http://127.0.0.1:8765"); err == nil {
+	if _, _, _, err := mgr.buildArgs(config.Config{TunnelMode: config.TunnelModeNamed}, "http://127.0.0.1:8765", nil); err == nil {
 		t.Fatal("expected error for named tunnel without token")
 	}
 
-	namedArgs, namedURL, err := mgr.buildArgs(config.Config{
+	namedArgs, namedURL, namedToken, err := mgr.buildArgs(config.Config{
 		TunnelMode:      config.TunnelModeNamed,
-		TunnelToken:     "tok_123",
+		TunnelToken:     "cloudflared.exe service install tok_123",
 		TunnelPublicURL: "https://hand.example.com",
-	}, "http://127.0.0.1:8765")
+	}, "http://127.0.0.1:8765", []string{"198.41.192.227:7844", "198.41.200.13:7844"})
 	if err != nil {
 		t.Fatalf("named buildArgs failed: %v", err)
 	}
 	if namedURL != "https://hand.example.com" {
 		t.Fatalf("expected public URL, got %q", namedURL)
 	}
-	if !strings.Contains(strings.Join(namedArgs, " "), "run --token tok_123") {
-		t.Fatalf("unexpected named args: %v", namedArgs)
+	if namedToken != "tok_123" {
+		t.Fatalf("expected sanitized token tok_123, got %q", namedToken)
+	}
+	namedJoined := strings.Join(namedArgs, " ")
+	if !strings.Contains(namedJoined, "--edge 198.41.192.227:7844 --edge 198.41.200.13:7844 run") {
+		t.Fatalf("unexpected named args: %s", namedJoined)
+	}
+	if strings.Contains(namedJoined, "tok_123") {
+		t.Fatalf("token must be passed via env instead of argv: %s", namedJoined)
+	}
+}
+
+func TestSanitizeTunnelToken(t *testing.T) {
+	cases := map[string]string{
+		"eyJabc":                                     "eyJabc",
+		"cloudflared.exe service install eyJabc123":  "eyJabc123",
+		"cloudflared tunnel run --token eyJabc456":   "eyJabc456",
+		`cloudflared tunnel run --token="eyJabc789"`: "eyJabc789",
+		"  eyJtrim  ":                                "eyJtrim",
+	}
+	for input, want := range cases {
+		if got := SanitizeTunnelToken(input); got != want {
+			t.Fatalf("SanitizeTunnelToken(%q) = %q, want %q", input, got, want)
+		}
 	}
 }
 

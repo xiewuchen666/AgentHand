@@ -24,9 +24,9 @@ func formatUserError(err error) string {
 	if strings.Contains(lower, "only one usage of each socket address") ||
 		strings.Contains(lower, "address already in use") {
 		if m := listenAddrPattern.FindStringSubmatch(raw); len(m) == 2 {
-			return fmt.Sprintf("监听地址 %s 已被其他程序占用，请关闭占用该端口的程序，或在「设置 → 运行时」中更换其他端口。", m[1])
+			return fmt.Sprintf("监听地址 %s 已被其他程序占用，请关闭占用该端口的程序，或在「连接 → 自定义端口」中更换其他端口。", m[1])
 		}
-		return "当前服务端口已被其他程序占用，请关闭占用该端口的程序，或在「设置 → 运行时」中更换其他端口。"
+		return "当前服务端口已被其他程序占用，请关闭占用该端口的程序，或在「连接 → 自定义端口」中更换其他端口。"
 	}
 
 	// 2. 绑定地址无效或不可达
@@ -81,6 +81,18 @@ func formatUserError(err error) string {
 	}
 	if strings.Contains(lower, "named tunnel requires tunnel_token") {
 		return "启动固定域名隧道前，请先填写有效的 Cloudflare Tunnel Token。"
+	}
+	if strings.Contains(lower, "provided tunnel token is not valid") {
+		return "Cloudflare Tunnel Token 无效，请核对是否完整复制了 Cloudflare 控制台生成的令牌。"
+	}
+	if strings.Contains(lower, "could not lookup srv records") ||
+		strings.Contains(lower, "error looking up cloudflare edge ips") {
+		return "DNS 无法解析 Cloudflare 隧道边缘节点（常见于代理软件 TUN/FakeDNS 模式拦截 SRV 记录），请将 cloudflared 加入代理直连/绕过列表或暂时关闭 TUN 模式。"
+	}
+	if strings.Contains(lower, "http/2 connection is blocked") ||
+		strings.Contains(lower, "allow outbound tcp on port 7844") ||
+		strings.Contains(lower, "quic connection failed") {
+		return "无法连接到 Cloudflare 边缘节点（出站 7844 端口被当前代理/防火墙阻断），请将 cloudflared 加入代理直连/绕过列表或切换为系统代理模式后重试。"
 	}
 	if strings.Contains(lower, "timed out waiting for cloudflared quick tunnel url") {
 		return "等待 Cloudflare 临时隧道分配公网地址超时，请检查当前网络连通性或代理设置后重试。"

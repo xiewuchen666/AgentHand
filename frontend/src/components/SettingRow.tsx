@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 interface SettingRowProps {
-  label: string;
+  label: ReactNode;
   description?: string;
   right?: ReactNode;
   onClick?: () => void;
