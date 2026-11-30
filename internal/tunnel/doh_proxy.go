@@ -81,13 +81,62 @@ func detectDirectPhysicalBindIP(ctx context.Context, edgeAddrs []string) string 
 		ctx = context.Background()
 	}
 	candidates := listPhysicalIPv4Candidates()
-	target := edgeAddrs[0]
+	if len(candidates) == 0 {
+		return ""
+	}
+	// 对每个候选物理网卡并发探测多个边缘 IP，避免单个 Anycast 节点抖动导致漏绑物理网卡。
+	targets := edgeAddrs
+	if len(targets) > 4 {
+		targets = targets[:4]
+	}
 	for _, ip := range candidates {
-		if canReachEdgeDirectly(ctx, ip, target) {
+		if canReachAnyEdgeDirectly(ctx, ip, targets) {
 			return ip.String()
 		}
 	}
+	// 若本机明确存在活跃 TUN 代理虚拟网卡且仅有唯一物理私有 IPv4，兜底绑定该物理网卡避免流量落入 TUN 死胡同。
+	if hasActiveTUNInterface() && len(candidates) == 1 {
+		return candidates[0].String()
+	}
 	return ""
+}
+
+func canReachAnyEdgeDirectly(ctx context.Context, localIP net.IP, edgeAddrs []string) bool {
+	probeCtx, cancel := context.WithTimeout(ctx, 3500*time.Millisecond)
+	defer cancel()
+	results := make(chan bool, len(edgeAddrs))
+	for _, addr := range edgeAddrs {
+		go func(target string) {
+			results <- canReachEdgeDirectly(probeCtx, localIP, target)
+		}(addr)
+	}
+	for range edgeAddrs {
+		if <-results {
+			cancel()
+			return true
+		}
+	}
+	return false
+}
+
+func hasActiveTUNInterface() bool {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	tunKeywords := []string{"tun", "tap", "wintun", "xray", "clash", "mihomo", "sing", "v2ray", "meta"}
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		lower := strings.ToLower(iface.Name)
+		for _, kw := range tunKeywords {
+			if strings.Contains(lower, kw) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func listPhysicalIPv4Candidates() []net.IP {
@@ -139,18 +188,18 @@ func isLikelyVirtualInterface(name string) bool {
 }
 
 func canReachEdgeDirectly(ctx context.Context, localIP net.IP, edgeAddr string) bool {
-	probeCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, 3200*time.Millisecond)
 	defer cancel()
 	dialer := &net.Dialer{
 		LocalAddr: &net.TCPAddr{IP: localIP},
-		Timeout:   2 * time.Second,
+		Timeout:   3200 * time.Millisecond,
 	}
 	rawConn, err := dialer.DialContext(probeCtx, "tcp4", edgeAddr)
 	if err != nil {
 		return false
 	}
 	defer rawConn.Close()
-	_ = rawConn.SetDeadline(time.Now().Add(2 * time.Second))
+	_ = rawConn.SetDeadline(time.Now().Add(3200 * time.Millisecond))
 	// 做真实 TLS 握手探活以排除 TUN 虚拟网卡伪造 TCP SYN-ACK 的假连通；
 	// 实际隧道通信的证书校验仍由 cloudflared 严格执行，此处仅验证直连链路能完成 TLS 握手。
 	tlsConn := tls.Client(rawConn, &tls.Config{
