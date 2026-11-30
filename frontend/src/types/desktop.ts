@@ -140,6 +140,61 @@ export interface ProcessMetrics {
   uptime_seconds?: number;
 }
 
+/** 可通过系统文件管理器打开的目录标识 */
+export type DirectoryKind = 'home' | 'default' | 'recall' | 'skills' | 'plugins' | 'logs';
+
+/** 桌面端展示的单条本地 Recall 记忆摘要 */
+export interface RecallItemSummary {
+  path: string;
+  kind: string;
+  title?: string;
+  tags?: string[];
+  size_bytes: number;
+  updated_at: string;
+}
+
+/** 受管 Skill 摘要 */
+export interface SkillItemSummary {
+  name: string;
+  description?: string;
+  source_type?: string;
+  plugin_name?: string;
+}
+
+/** 已安装 Plugin 摘要 */
+export interface PluginItemSummary {
+  name: string;
+  version?: string;
+  description?: string;
+  enabled: boolean;
+}
+
+/** 动态外部 MCP 服务摘要 */
+export interface MCPServerSummary {
+  name: string;
+  transport?: string;
+  enabled: boolean;
+  status?: string;
+}
+
+/** 可恢复本地任务摘要 */
+export interface TaskItemSummary {
+  id: string;
+  title: string;
+  status: string;
+  summary?: string;
+  updated_at?: string;
+}
+
+/** 能力页扩展与本地记忆明细集合 */
+export interface ExtensionDetails {
+  recall: RecallItemSummary[];
+  skills: SkillItemSummary[];
+  plugins: PluginItemSummary[];
+  mcp_servers: MCPServerSummary[];
+  tasks: TaskItemSummary[];
+}
+
 /** 活动页实时分析数据 */
 export interface RuntimeAnalytics {
   ok: boolean;

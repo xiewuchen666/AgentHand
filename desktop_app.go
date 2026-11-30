@@ -168,7 +168,22 @@ func (a *DesktopApp) SetAutoStart(enabled bool) (bool, error) {
 	return desktop.IsAutoStartEnabled()
 }
 
-// OpenDirectory 打开本机对应目录（home / default / recall / logs）。
+// OpenDirectory 打开本机对应目录（home / default / recall / skills / plugins / logs）。
 func (a *DesktopApp) OpenDirectory(kind string) error {
 	return a.manager.OpenDirectory(kind)
+}
+
+// GetExtensionDetails 返回本地 Recall、Skills、Plugins、动态 MCP 与任务明细列表。
+func (a *DesktopApp) GetExtensionDetails() desktop.ExtensionDetails {
+	return a.manager.GetExtensionDetails(a.ctx)
+}
+
+// DeleteRecallEntry 删除指定的本地 Recall 记忆条目。
+func (a *DesktopApp) DeleteRecallEntry(path string) error {
+	return a.manager.DeleteRecallEntry(path)
+}
+
+// DeleteTask 删除指定的本地可恢复任务。
+func (a *DesktopApp) DeleteTask(id string) error {
+	return a.manager.DeleteTask(id)
 }

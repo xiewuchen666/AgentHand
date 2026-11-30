@@ -625,10 +625,14 @@ func (m *Manager) OpenDirectory(kind string) error {
 		target = cfg.AgentHandDefaultDir
 	case "recall":
 		target = filepath.Join(cfg.AgentHandHome, "recall")
+	case "skills":
+		target = filepath.Join(cfg.AgentHandHome, "skills")
+	case "plugins":
+		target = filepath.Join(cfg.AgentHandHome, "plugins")
 	case "logs":
 		target = filepath.Join(cfg.AgentHandHome, "logs")
 	default:
-		return fmt.Errorf("unknown directory kind: %q", kind)
+		return wrapUserError(fmt.Errorf("unknown directory kind: %q", kind))
 	}
 	if err := os.MkdirAll(target, 0o700); err != nil {
 		return err

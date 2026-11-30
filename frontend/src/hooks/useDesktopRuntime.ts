@@ -3,6 +3,7 @@ import { desktopBridge } from '../services/desktop-bridge';
 import type {
   AgentHandConfig,
   DesktopSnapshot,
+  DirectoryKind,
   EndpointTestResult,
   TunnelMode,
 } from '../types/desktop';
@@ -24,7 +25,7 @@ export interface DesktopRuntimeState {
   checkAndUpdateCloudflared: () => Promise<void>;
   uninstallCloudflared: () => Promise<void>;
   testPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
-  openDirectory: (kind: 'home' | 'default' | 'recall' | 'logs') => Promise<void>;
+  openDirectory: (kind: DirectoryKind) => Promise<void>;
   clearNotice: () => void;
 }
 
@@ -238,7 +239,7 @@ export function useDesktopRuntime(): DesktopRuntimeState {
   );
 
   const openDirectory = useCallback(
-    async (kind: 'home' | 'default' | 'recall' | 'logs') => {
+    async (kind: DirectoryKind) => {
       try {
         await desktopBridge.openDirectory(kind);
       } catch (error) {

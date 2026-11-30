@@ -3,7 +3,9 @@ import type {
   CloudflaredInfo,
   CloudflaredUpdateResult,
   DesktopSnapshot,
+  DirectoryKind,
   EndpointTestResult,
+  ExtensionDetails,
   RuntimeAnalytics,
   TunnelMode,
   TunnelStatus,
@@ -28,6 +30,9 @@ interface WailsDesktopBinding {
   TestPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
   SetAutoStart: (enabled: boolean) => Promise<boolean>;
   OpenDirectory: (kind: string) => Promise<void>;
+  GetExtensionDetails: () => Promise<ExtensionDetails>;
+  DeleteRecallEntry: (path: string) => Promise<void>;
+  DeleteTask: (id: string) => Promise<void>;
   QuitApp: () => Promise<void>;
 }
 
@@ -242,12 +247,39 @@ export const desktopBridge = {
   },
 
   /** 打开本机指定目录 */
-  async openDirectory(kind: 'home' | 'default' | 'recall' | 'logs'): Promise<void> {
+  async openDirectory(kind: DirectoryKind): Promise<void> {
     const app = getWailsApp();
     if (!app) {
       return;
     }
     await app.OpenDirectory(kind);
+  },
+
+  /** 获取 5 类扩展与本地记忆的明细列表 */
+  async getExtensionDetails(): Promise<ExtensionDetails> {
+    const app = getWailsApp();
+    if (!app) {
+      return { recall: [], skills: [], plugins: [], mcp_servers: [], tasks: [] };
+    }
+    return app.GetExtensionDetails();
+  },
+
+  /** 删除单条本地 Recall 记忆 */
+  async deleteRecallEntry(path: string): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      return;
+    }
+    await app.DeleteRecallEntry(path);
+  },
+
+  /** 删除单条本地可恢复任务 */
+  async deleteTask(id: string): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      return;
+    }
+    await app.DeleteTask(id);
   },
 
   /** 彻底退出桌面应用 */
