@@ -55,7 +55,7 @@ AgentHand 内置 **26 个**开箱即用的 MCP 工具（关闭浏览器开关时
 
 前往 [GitHub Releases](https://github.com/xiewuchen666/AgentHand/releases) 下载对应平台包：
 
-- **Windows（amd64）**：解压 `AgentHand-v*-windows-amd64.zip`，直接双击运行 `AgentHand.exe`（压缩包内同步提供无头命令行 `agenthand.exe` 与 `agenthand-wsl-helper`）。
+- **Windows（amd64）**：解压 `AgentHand-v*-windows-amd64.zip`，直接双击运行 `AgentHand.exe`（压缩包内同步提供无头命令行 `agenthand-cli.exe` 与 `agenthand-wsl-helper`）。
 - **macOS（Apple Silicon / Intel 通用）**：打开 `AgentHand-v*-macos-universal.dmg`，将 `AgentHand.app` 拖入「应用程序」后启动。软件会常驻顶部状态栏，不占用底部程序坞。
 
 > 首次启动时，AgentHand 默认开启「开机自启」（可随时在 **设置 → 开机启动** 中关闭），并停留在待配置状态等待你确认连接方式。

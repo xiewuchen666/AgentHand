@@ -83,7 +83,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path dist\windows-stage | Out-Null
           Copy-Item build\bin\AgentHand.exe dist\windows-stage\AgentHand.exe
 
-          go build -ldflags "$ldflags" -o dist\windows-stage\agenthand.exe .\cmd\agenthand
+          # Windows 文件系统不区分大小写，无头 CLI 使用 agenthand-cli.exe 避免覆盖桌面版 AgentHand.exe
+          go build -ldflags "$ldflags" -o dist\windows-stage\agenthand-cli.exe .\cmd\agenthand
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $env:GOOS = "linux"
@@ -91,6 +92,13 @@ jobs:
           $env:CGO_ENABLED = "0"
           go build -ldflags "$ldflags" -o dist\windows-stage\agenthand-wsl-helper .\cmd\agenthand-wsl-helper
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          # 校验桌面版与无头 CLI 均完整存在且为不同产物
+          $guiFile = Get-Item dist\windows-stage\AgentHand.exe
+          $cliFile = Get-Item dist\windows-stage\agenthand-cli.exe
+          if ($guiFile.Length -lt 1000000 -or $cliFile.Length -lt 1000000) {
+            throw "Windows 发布产物校验失败：AgentHand.exe 或 agenthand-cli.exe 大小异常"
+          }
 
           $zipPath = "dist\AgentHand-v$env:VERSION-windows-amd64.zip"
           Compress-Archive -Path dist\windows-stage\* -DestinationPath $zipPath -Force
