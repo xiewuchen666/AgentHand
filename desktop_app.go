@@ -65,11 +65,12 @@ func (a *DesktopApp) shutdown(_ context.Context) {
 	}
 }
 
-// ShowWindow 显示并置顶主窗口（供托盘双击与单实例二次唤醒调用）。
+// ShowWindow 显示并置顶主窗口（供托盘/状态栏与单实例二次唤醒调用）。
 func (a *DesktopApp) ShowWindow() {
 	if a.ctx == nil {
 		return
 	}
+	activateNativeWindow()
 	wailsruntime.WindowUnminimise(a.ctx)
 	wailsruntime.WindowShow(a.ctx)
 }

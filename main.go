@@ -17,6 +17,9 @@ import (
 //go:embed all:frontend/dist
 var frontendAssets embed.FS
 
+//go:embed assets/agenthand-icon-1024.png
+var appIconPNG []byte
+
 func main() {
 	// 切换管理员权限重启时给旧进程留出释放单实例锁与端口的缓冲时间。
 	if slices.Contains(os.Args[1:], "--relaunch") {
@@ -64,7 +67,8 @@ func main() {
 			WindowIsTranslucent:  false,
 			About: &mac.AboutInfo{
 				Title:   "AgentHand",
-				Message: "本地设备 MCP 运行时与桌面控制台",
+				Message: "赋予AI一双万能的手",
+				Icon:    appIconPNG,
 			},
 		},
 	})

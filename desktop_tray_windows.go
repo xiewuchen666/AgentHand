@@ -268,3 +268,5 @@ func appendTrayMenuItem(menu uintptr, flags uint32, id uintptr, label string) {
 	text, _ := syscall.UTF16PtrFromString(label)
 	_, _, _ = procAppendMenuW.Call(menu, uintptr(flags), id, uintptr(unsafe.Pointer(text)))
 }
+
+func activateNativeWindow() {}
