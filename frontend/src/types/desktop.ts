@@ -16,6 +16,7 @@ export interface AgentHandConfig {
   auth_token?: string;
   oauth_enabled: boolean;
   oauth_server_url?: string;
+  oauth_password?: string;
   oauth_access_token_ttl_seconds?: number;
   oauth_access_token_never_expires?: boolean;
   log_level: 'debug' | 'info' | 'warn' | 'error';
@@ -61,6 +62,22 @@ export interface RuntimeOverview {
   tasks?: { active?: number; blocked?: number; completed?: number; total?: number };
 }
 
+/** Cloudflare Tunnel 组件探测信息 */
+export interface CloudflaredInfo {
+  installed: boolean;
+  managed: boolean;
+  path?: string;
+  version?: string;
+}
+
+/** 公网入口连通性测试结果 */
+export interface EndpointTestResult {
+  ok: boolean;
+  status_code?: number;
+  latency_ms: number;
+  message: string;
+}
+
 /** 桌面控制面板聚合状态快照 */
 export interface DesktopSnapshot {
   running: boolean;
@@ -76,6 +93,7 @@ export interface DesktopSnapshot {
   auth_mode: 'none' | 'token' | 'oauth' | 'oauth+token';
   auto_start: boolean;
   cloudflared_path?: string;
+  cloudflared: CloudflaredInfo;
   tunnel: TunnelStatus;
   config: AgentHandConfig;
   overview?: RuntimeOverview;

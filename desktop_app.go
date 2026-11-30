@@ -130,6 +130,31 @@ func (a *DesktopApp) GenerateAuthToken() (string, error) {
 	return desktop.GenerateAuthToken()
 }
 
+// RegenerateCredential 重新生成认证令牌（token）或 OAuth 密码（oauth_password）。
+func (a *DesktopApp) RegenerateCredential(kind string) (desktop.Snapshot, error) {
+	return a.manager.RegenerateCredential(a.ctx, kind)
+}
+
+// RefreshCloudflared 重新探测本机 cloudflared 状态与版本。
+func (a *DesktopApp) RefreshCloudflared() desktop.CloudflaredInfo {
+	return a.manager.RefreshCloudflared()
+}
+
+// InstallCloudflared 下载并安装 cloudflared 组件至 ~/.agenthand/bin。
+func (a *DesktopApp) InstallCloudflared() (desktop.CloudflaredInfo, error) {
+	return a.manager.InstallCloudflaredComponent(a.ctx)
+}
+
+// UninstallCloudflared 卸载由 AgentHand 托管安装的 cloudflared 组件。
+func (a *DesktopApp) UninstallCloudflared() (desktop.CloudflaredInfo, error) {
+	return a.manager.UninstallCloudflaredComponent()
+}
+
+// TestPublicEndpoint 探测公网入口健康检查并返回延迟与中文状态。
+func (a *DesktopApp) TestPublicEndpoint(rawURL string) desktop.EndpointTestResult {
+	return a.manager.TestPublicEndpoint(a.ctx, rawURL)
+}
+
 // SetAutoStart 开启或关闭系统登录自动启动。
 func (a *DesktopApp) SetAutoStart(enabled bool) (bool, error) {
 	if err := desktop.SetAutoStart(enabled); err != nil {

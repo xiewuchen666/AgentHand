@@ -58,7 +58,11 @@ export function App() {
               onSaveConfig={runtime.saveConfig}
               onStartTunnel={runtime.startTunnel}
               onStopTunnel={runtime.stopTunnel}
-              onGenerateToken={runtime.generateToken}
+              onRegenerateCredential={runtime.regenerateCredential}
+              onInstallCloudflared={runtime.installCloudflared}
+              onUninstallCloudflared={runtime.uninstallCloudflared}
+              onRefreshCloudflared={runtime.refreshCloudflared}
+              onTestPublicEndpoint={runtime.testPublicEndpoint}
             />
           )}
           {activeTab === 'capabilities' && (

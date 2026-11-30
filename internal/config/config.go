@@ -56,6 +56,8 @@ type Config struct {
 	AuthToken                    string            `json:"auth_token,omitempty"`
 	OAuthEnabled                 bool              `json:"oauth_enabled"`
 	OAuthServerURL               string            `json:"oauth_server_url,omitempty"`
+	OAuthPassword                string            `json:"oauth_password,omitempty"`
+	OAuthTokenSecret             string            `json:"oauth_token_secret,omitempty"`
 	OAuthAccessTokenTTLSeconds   int64             `json:"oauth_access_token_ttl_seconds,omitempty"`
 	OAuthAccessTokenNeverExpires bool              `json:"oauth_access_token_never_expires,omitempty"`
 	LogLevel                     string            `json:"log_level"`

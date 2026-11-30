@@ -1,9 +1,13 @@
-import { Copy, Eye, EyeOff, Globe, KeyRound, Play, RefreshCw, Square } from 'lucide-react';
+import { ChevronDown, ChevronRight, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
-import { StatusBadge } from '../components/StatusBadge';
-import type { AgentHandConfig, DesktopSnapshot, TunnelMode } from '../types/desktop';
+import type {
+  AgentHandConfig,
+  DesktopSnapshot,
+  EndpointTestResult,
+  TunnelMode,
+} from '../types/desktop';
 
 interface ConnectionsPageProps {
   snapshot: DesktopSnapshot;
@@ -11,12 +15,18 @@ interface ConnectionsPageProps {
   onSaveConfig: (cfg: AgentHandConfig) => Promise<boolean>;
   onStartTunnel: (mode: TunnelMode, token: string, publicURL: string) => Promise<void>;
   onStopTunnel: () => Promise<void>;
-  onGenerateToken: () => Promise<string | null>;
+  onRegenerateCredential: (kind: 'token' | 'oauth_password') => Promise<void>;
+  onInstallCloudflared: () => Promise<void>;
+  onUninstallCloudflared: () => Promise<void>;
+  onRefreshCloudflared: () => Promise<void>;
+  onTestPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
 }
 
+const MASK_DOTS = '••••••••••••••';
+
 /**
- * 连接页：管理本机 MCP 地址、Bearer Token 凭据、Cloudflare Quick/Named Tunnel 与自有域名反代
- * @param props 当前快照与连接配置回调
+ * 连接页：按 Local MCP / 访问凭据 / 可选组件 / Cloudflare Tunnel 四段清爽分组管理连接
+ * @param props 状态快照与连接配置回调
  * @returns 连接页组件
  */
 export function ConnectionsPage({
@@ -25,270 +35,415 @@ export function ConnectionsPage({
   onSaveConfig,
   onStartTunnel,
   onStopTunnel,
-  onGenerateToken,
+  onRegenerateCredential,
+  onInstallCloudflared,
+  onUninstallCloudflared,
+  onRefreshCloudflared,
+  onTestPublicEndpoint,
 }: ConnectionsPageProps) {
-  const [authToken, setAuthToken] = useState(snapshot.config.auth_token ?? '');
-  const [showToken, setShowToken] = useState(false);
-  const [serverURL, setServerURL] = useState(snapshot.config.oauth_server_url ?? '');
-  const [namedToken, setNamedToken] = useState(snapshot.config.tunnel_token ?? '');
-  const [namedPublicURL, setNamedPublicURL] = useState(snapshot.config.tunnel_public_url ?? '');
+  const [portExpanded, setPortExpanded] = useState(false);
+  const [jsonExpanded, setJsonExpanded] = useState(false);
+  const [customPort, setCustomPort] = useState(String(snapshot.config.port));
+  const [revealToken, setRevealToken] = useState(false);
+  const [revealOAuth, setRevealOAuth] = useState(false);
+  const [fixedDomain, setFixedDomain] = useState(
+    snapshot.config.tunnel_public_url || snapshot.config.oauth_server_url || '',
+  );
+  const [fixedToken, setFixedToken] = useState(snapshot.config.tunnel_token || '');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [testResult, setTestResult] = useState<EndpointTestResult | null>(null);
 
   useEffect(() => {
-    setAuthToken(snapshot.config.auth_token ?? '');
-    setServerURL(snapshot.config.oauth_server_url ?? '');
-    setNamedToken(snapshot.config.tunnel_token ?? '');
-    setNamedPublicURL(snapshot.config.tunnel_public_url ?? '');
+    setCustomPort(String(snapshot.config.port));
+  }, [snapshot.config.port]);
+
+  useEffect(() => {
+    setFixedDomain(snapshot.config.tunnel_public_url || snapshot.config.oauth_server_url || '');
+    setFixedToken(snapshot.config.tunnel_token || '');
   }, [
-    snapshot.config.auth_token,
+    snapshot.config.tunnel_public_url,
     snapshot.config.oauth_server_url,
     snapshot.config.tunnel_token,
-    snapshot.config.tunnel_public_url,
   ]);
 
   const copyText = useCallback(async (key: string, text: string) => {
+    if (!text) {
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey(null), 1800);
+      window.setTimeout(() => setCopiedKey(null), 1600);
     } catch {
-      // 忽略剪贴板权限异常
+      // 忽略剪贴板受限异常
     }
   }, []);
 
+  const handleApplyPort = useCallback(async () => {
+    const parsed = Number.parseInt(customPort, 10);
+    if (Number.isNaN(parsed) || parsed < 1 || parsed > 65535) {
+      return;
+    }
+    const ok = await onSaveConfig({ ...snapshot.config, port: parsed });
+    if (ok) {
+      setPortExpanded(false);
+    }
+  }, [customPort, onSaveConfig, snapshot.config]);
+
+  const handleApplyFixedDomain = useCallback(async () => {
+    const cleanDomain = fixedDomain.trim().replace(/\/+$/, '');
+    const cleanToken = fixedToken.trim();
+    if (!cleanToken) {
+      return;
+    }
+    await onStartTunnel('named', cleanToken, cleanDomain);
+  }, [fixedDomain, fixedToken, onStartTunnel]);
+
+  const handleTestPublic = useCallback(async () => {
+    const target = snapshot.public_mcp_url || '';
+    const res = await onTestPublicEndpoint(target);
+    setTestResult(res);
+  }, [onTestPublicEndpoint, snapshot.public_mcp_url]);
+
   const mcpSnippet = useMemo(() => {
     const endpoint = snapshot.public_mcp_url || snapshot.local_mcp_url;
+    const token = snapshot.config.auth_token?.trim();
     const serverConfig: Record<string, unknown> = { url: endpoint };
-    if (authToken.trim()) {
-      serverConfig.headers = { Authorization: `Bearer ${authToken.trim()}` };
+    if (token) {
+      serverConfig.headers = { Authorization: `Bearer ${token}` };
     }
     return JSON.stringify({ mcpServers: { agenthand: serverConfig } }, null, 2);
-  }, [snapshot.local_mcp_url, snapshot.public_mcp_url, authToken]);
+  }, [snapshot.local_mcp_url, snapshot.public_mcp_url, snapshot.config.auth_token]);
 
-  const handleGenerateToken = useCallback(async () => {
-    const generated = await onGenerateToken();
-    if (generated) {
-      setAuthToken(generated);
-      setShowToken(true);
-    }
-  }, [onGenerateToken]);
+  const cf = snapshot.cloudflared;
+  const cfStatusText = cf.installed
+    ? cf.version
+      ? `已就绪 · ${cf.version}`
+      : '已就绪'
+    : '未安装';
 
-  const handleSaveCredentials = useCallback(async () => {
-    await onSaveConfig({
-      ...snapshot.config,
-      auth_token: authToken.trim(),
-      oauth_server_url: serverURL.trim(),
-    });
-  }, [onSaveConfig, snapshot.config, authToken, serverURL]);
+  const authToken = snapshot.config.auth_token ?? '';
+  const oauthPassword = snapshot.config.oauth_password ?? '';
+  const publicEndpoint = snapshot.public_mcp_url || '';
 
   return (
     <div className="space-y-6">
       <header>
         <h1 className="text-[20px] font-semibold tracking-tight">连接</h1>
         <p className="mt-1 text-[12.5px] text-slate-500 dark:text-slate-400">
-          通过本机地址、Cloudflare Tunnel 或自有域名反向代理让 AI 客户端直连这台设备。
+          本地 MCP、访问凭据与公网直连。
         </p>
       </header>
 
-      <SectionCard title="本机 MCP 直连">
+      {/* 1. Local MCP */}
+      <SectionCard title="Local MCP">
         <SettingRow
-          label="Local MCP Endpoint"
+          label="本地地址"
           description={snapshot.local_mcp_url}
           right={
             <button
               type="button"
               onClick={() => void copyText('local', snapshot.local_mcp_url)}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] px-2.5 text-[12px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
             >
-              <Copy className="h-3.5 w-3.5" />
-              {copiedKey === 'local' ? '已复制' : '复制地址'}
+              {copiedKey === 'local' ? '已复制' : '复制'}
             </button>
           }
         />
-        <div className="px-3.5 py-3 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-medium text-slate-500 dark:text-slate-400">
-              MCP 客户端配置片段（ChatGPT / Claude / Cursor）
-            </span>
-            <button
-              type="button"
-              onClick={() => void copyText('snippet', mcpSnippet)}
-              className="inline-flex items-center gap-1 text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
-            >
-              <Copy className="h-3 w-3" />
-              {copiedKey === 'snippet' ? '已复制 JSON' : '复制 JSON'}
-            </button>
-          </div>
-          <pre className="overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-slate-50 dark:bg-slate-900/70 p-3 font-mono text-[11.5px] leading-relaxed select-text">
-            {mcpSnippet}
-          </pre>
-        </div>
-      </SectionCard>
 
-      <SectionCard
-        title="访问凭据与自有域名反代"
-        description="开启公网访问（Cloudflare Tunnel 或反代）前，强烈建议配置 Bearer Token。"
-      >
-        <div className="px-3.5 py-3 space-y-3">
-          <div className="space-y-1.5">
-            <label className="text-[12.5px] font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-              Bearer Token
-            </label>
-            <div className="flex items-center gap-2">
+        <div>
+          <button
+            type="button"
+            onClick={() => setPortExpanded((prev) => !prev)}
+            className="flex w-full items-center gap-1.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/40 cursor-pointer"
+          >
+            {portExpanded ? (
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            )}
+            自定义端口
+          </button>
+          {portExpanded && (
+            <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
               <input
-                type={showToken ? 'text' : 'password'}
-                value={authToken}
-                onChange={(e) => setAuthToken(e.target.value)}
-                placeholder="留空则仅允许本机无认证访问"
-                className="h-8 flex-1 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 font-mono text-[12.5px] outline-none focus:border-blue-500 select-text"
+                type="number"
+                min={1}
+                max={65535}
+                value={customPort}
+                onChange={(e) => setCustomPort(e.target.value)}
+                className="h-8 w-32 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 font-mono text-[12.5px] outline-none focus:border-blue-500 select-text"
               />
               <button
                 type="button"
-                onClick={() => setShowToken((prev) => !prev)}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--border-subtle)] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                aria-label={showToken ? '隐藏令牌' : '显示令牌'}
+                disabled={busyAction !== null}
+                onClick={() => void handleApplyPort()}
+                className="inline-flex h-8 items-center rounded-[7px] bg-blue-600 px-3.5 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
               >
-                {showToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                应用端口
               </button>
-              <button
-                type="button"
-                onClick={() => void handleGenerateToken()}
-                className="inline-flex h-8 items-center gap-1 rounded-[7px] border border-[var(--border-subtle)] px-2.5 text-[12px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                随机生成
-              </button>
+              <span className="text-[11.5px] text-slate-400">更改后将自动重启本机服务</span>
             </div>
-          </div>
+          )}
+        </div>
 
-          <div className="space-y-1.5">
-            <label className="text-[12.5px] font-medium text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-              <Globe className="h-3.5 w-3.5 text-slate-400" />
-              自有域名公网 Origin（可选，反代场景）
-            </label>
-            <input
-              type="url"
-              value={serverURL}
-              onChange={(e) => setServerURL(e.target.value)}
-              placeholder="例如 https://hand.yourdomain.com"
-              className="h-8 w-full rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 text-[12.5px] outline-none focus:border-blue-500 select-text"
-            />
-          </div>
-
-          <div className="flex justify-end pt-1">
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={() => void handleSaveCredentials()}
-              className="inline-flex h-8 items-center rounded-[7px] bg-blue-600 px-3.5 text-[12.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
-            >
-              保存并应用凭据
-            </button>
-          </div>
+        <div>
+          <button
+            type="button"
+            onClick={() => setJsonExpanded((prev) => !prev)}
+            className="flex w-full items-center gap-1.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/40 cursor-pointer"
+          >
+            {jsonExpanded ? (
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            )}
+            客户端配置 JSON
+          </button>
+          {jsonExpanded && (
+            <div className="space-y-2 border-t border-[var(--border-subtle)] px-4 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11.5px] text-slate-400">
+                  可直接粘贴至 Cursor / Claude Desktop / Codex 的 MCP 设置
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copyText('json', mcpSnippet)}
+                  className="text-[12px] font-medium text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+                >
+                  {copiedKey === 'json' ? '已复制' : '复制 JSON'}
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-[8px] border border-[var(--border-subtle)] bg-slate-50 p-3 font-mono text-[11.5px] leading-relaxed dark:bg-slate-900/70 select-text">
+                {mcpSnippet}
+              </pre>
+            </div>
+          )}
         </div>
       </SectionCard>
 
-      <SectionCard
-        title="Cloudflare Tunnel 公网穿透"
-        description={
-          snapshot.cloudflared_path
-            ? `已检测到 cloudflared：${snapshot.cloudflared_path}`
-            : '未检测到本机 cloudflared，请先安装 cloudflared 或将其放入 ~/.agenthand/bin'
-        }
-      >
+      {/* 2. 访问凭据 */}
+      <SectionCard title="访问凭据">
         <SettingRow
-          label="隧道运行状态"
-          description={
-            snapshot.tunnel.running && snapshot.tunnel.public_url
-              ? `${snapshot.tunnel.public_url}/mcp`
-              : snapshot.tunnel.last_error || '未启动公网隧道'
-          }
+          label="认证令牌"
+          description={revealToken ? authToken || '未生成' : MASK_DOTS}
           right={
-            <div className="flex items-center gap-2">
-              {snapshot.tunnel.running && snapshot.tunnel.public_url && (
-                <button
-                  type="button"
-                  onClick={() => void copyText('public', `${snapshot.tunnel.public_url}/mcp`)}
-                  className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] px-2 text-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-                >
-                  <Copy className="h-3 w-3" />
-                  {copiedKey === 'public' ? '已复制' : '复制'}
-                </button>
-              )}
-              {snapshot.tunnel.running ? (
-                <StatusBadge tone="green" label="运行中" />
-              ) : (
-                <StatusBadge tone="gray" label="未运行" />
-              )}
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRevealToken((prev) => !prev)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                title={revealToken ? '隐藏认证令牌' : '显示认证令牌'}
+              >
+                {revealToken ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void onRegenerateCredential('token')}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                title="重新生成认证令牌"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${busyAction === 'regen-token' ? 'animate-spin' : ''}`}
+                />
+              </button>
+              <button
+                type="button"
+                disabled={!authToken}
+                onClick={() => void copyText('token', authToken)}
+                className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                {copiedKey === 'token' ? '已复制' : '复制'}
+              </button>
             </div>
           }
         />
 
         <SettingRow
-          label="临时公网地址（Quick Tunnel）"
-          description="无需注册账号，一键生成临时 *.trycloudflare.com HTTPS 入口"
+          label="OAuth 密码"
+          description={revealOAuth ? oauthPassword || '未生成' : MASK_DOTS}
           right={
-            snapshot.tunnel.running && snapshot.tunnel.mode === 'quick' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setRevealOAuth((prev) => !prev)}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                title={revealOAuth ? '隐藏 OAuth 密码' : '显示 OAuth 密码'}
+              >
+                {revealOAuth ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+              </button>
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={() => void onStopTunnel()}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-slate-900 px-3 text-[12px] font-medium text-white dark:bg-slate-100 dark:text-slate-900 disabled:opacity-50 cursor-pointer"
+                onClick={() => void onRegenerateCredential('oauth_password')}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
+                title="重新生成 OAuth 密码"
               >
-                <Square className="h-3 w-3" />
-                停止隧道
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${
+                    busyAction === 'regen-oauth_password' ? 'animate-spin' : ''
+                  }`}
+                />
               </button>
-            ) : (
               <button
                 type="button"
-                disabled={busyAction !== null || !snapshot.cloudflared_path}
-                onClick={() => void onStartTunnel('quick', '', '')}
-                className="inline-flex h-7 items-center gap-1.5 rounded-[6px] bg-blue-600 px-3 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                disabled={!oauthPassword}
+                onClick={() => void copyText('oauth', oauthPassword)}
+                className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
               >
-                <Play className="h-3 w-3" />
-                启动临时隧道
+                {copiedKey === 'oauth' ? '已复制' : '复制'}
               </button>
-            )
+            </div>
+          }
+        />
+      </SectionCard>
+
+      {/* 3. 可选组件 */}
+      <SectionCard title="可选组件">
+        <SettingRow
+          label="Cloudflare Tunnel"
+          description={cfStatusText}
+          right={
+            <div className="flex items-center gap-1.5">
+              {!cf.installed ? (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onInstallCloudflared()}
+                  className="inline-flex h-7 items-center rounded-[6px] bg-blue-600 px-3 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                >
+                  {busyAction === 'install-cf' ? '安装中...' : '安装'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={busyAction !== null}
+                    onClick={() =>
+                      void (cf.managed ? onInstallCloudflared() : onRefreshCloudflared())
+                    }
+                    className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    {cf.managed ? '更新' : '检测'}
+                  </button>
+                  {cf.managed && (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => void onUninstallCloudflared()}
+                      className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      卸载
+                    </button>
+                  )}
+                </>
+              )}
+            </div>
+          }
+        />
+        <div className="px-3.5 py-2.5 text-[12px] text-slate-500 dark:text-slate-400">
+          用于自托管公网直连，无需云服务器即可让网页版 AI 安全访问本机。
+        </div>
+      </SectionCard>
+
+      {/* 4. Cloudflare Tunnel */}
+      <SectionCard title="Cloudflare Tunnel">
+        <SettingRow
+          label="公网地址"
+          description={
+            publicEndpoint || snapshot.tunnel.last_error || '未启用公网地址，请在下方生成临时地址或配置固定域名。'
+          }
+          right={
+            <div className="flex items-center gap-1.5">
+              {snapshot.tunnel.running && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void onStopTunnel()}
+                  className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] px-3 text-[12px] font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
+                >
+                  停用
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={!publicEndpoint || busyAction !== null}
+                onClick={() => void handleTestPublic()}
+                className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                {busyAction === 'test-endpoint' ? '测试中...' : '测试'}
+              </button>
+              <button
+                type="button"
+                disabled={!publicEndpoint}
+                onClick={() => void copyText('public', publicEndpoint)}
+                className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+              >
+                {copiedKey === 'public' ? '已复制' : '复制'}
+              </button>
+            </div>
           }
         />
 
-        <div className="px-3.5 py-3 space-y-2.5">
-          <div className="text-[13px] font-medium">固定域名隧道（Named Tunnel）</div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <input
-              type="password"
-              value={namedToken}
-              onChange={(e) => setNamedToken(e.target.value)}
-              placeholder="Cloudflare Tunnel Token"
-              className="h-8 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 font-mono text-[12px] outline-none focus:border-blue-500 select-text"
-            />
-            <input
-              type="url"
-              value={namedPublicURL}
-              onChange={(e) => setNamedPublicURL(e.target.value)}
-              placeholder="绑定的固定域名（如 https://hand.example.com）"
-              className="h-8 rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 text-[12px] outline-none focus:border-blue-500 select-text"
-            />
+        {testResult && (
+          <div
+            className={`px-3.5 py-2 text-[12px] ${
+              testResult.ok
+                ? 'bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
+                : 'bg-rose-50/70 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
+            }`}
+          >
+            测试结果：{testResult.message}
           </div>
-          <div className="flex justify-end gap-2">
-            {snapshot.tunnel.running && snapshot.tunnel.mode === 'named' && (
-              <button
-                type="button"
-                disabled={busyAction !== null}
-                onClick={() => void onStopTunnel()}
-                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] px-3 text-[12px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                停止隧道
-              </button>
-            )}
+        )}
+
+        <SettingRow
+          label="临时域名"
+          description="无需配置域名，直接生成一个临时公网地址。"
+          right={
             <button
               type="button"
-              disabled={busyAction !== null || !snapshot.cloudflared_path || !namedToken.trim()}
-              onClick={() => void onStartTunnel('named', namedToken.trim(), namedPublicURL.trim())}
-              className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-blue-600 px-3 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+              disabled={busyAction !== null || !cf.installed}
+              onClick={() => void onStartTunnel('quick', '', '')}
+              className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
             >
-              启动固定隧道
+              {busyAction === 'tunnel' ? '生成中...' : '生成临时地址'}
+            </button>
+          }
+        />
+
+        <div className="space-y-2.5 px-3.5 py-3.5">
+          <div>
+            <div className="text-[13px] font-medium text-slate-800 dark:text-slate-100">
+              固定域名
+            </div>
+            <p className="mt-0.5 text-[12px] text-slate-500 dark:text-slate-400">
+              使用自己的 HTTPS 域名和 Cloudflare Tunnel Token 建立固定公网入口。
+            </p>
+          </div>
+          <input
+            type="url"
+            value={fixedDomain}
+            onChange={(e) => setFixedDomain(e.target.value)}
+            placeholder="https://hand.yourdomain.com"
+            className="h-9 w-full rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-3 text-[12.5px] outline-none focus:border-blue-500 select-text"
+          />
+          <input
+            type="password"
+            value={fixedToken}
+            onChange={(e) => setFixedToken(e.target.value)}
+            placeholder="Cloudflare Tunnel Token"
+            className="h-9 w-full rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-3 font-mono text-[12.5px] outline-none focus:border-blue-500 select-text"
+          />
+          <div className="pt-0.5">
+            <button
+              type="button"
+              disabled={busyAction !== null || !cf.installed || !fixedToken.trim()}
+              onClick={() => void handleApplyFixedDomain()}
+              className="inline-flex h-8 items-center rounded-[7px] border border-[var(--border-subtle)] bg-slate-100/80 px-3.5 text-[12.5px] font-medium hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
+            >
+              应用固定域名
             </button>
           </div>
         </div>

@@ -1,6 +1,8 @@
 import type {
   AgentHandConfig,
+  CloudflaredInfo,
   DesktopSnapshot,
+  EndpointTestResult,
   RuntimeAnalytics,
   TunnelMode,
   TunnelStatus,
@@ -17,6 +19,11 @@ interface WailsDesktopBinding {
   StartTunnel: (mode: string, token: string, publicURL: string) => Promise<TunnelStatus>;
   StopTunnel: () => Promise<TunnelStatus>;
   GenerateAuthToken: () => Promise<string>;
+  RegenerateCredential: (kind: string) => Promise<DesktopSnapshot>;
+  RefreshCloudflared: () => Promise<CloudflaredInfo>;
+  InstallCloudflared: () => Promise<CloudflaredInfo>;
+  UninstallCloudflared: () => Promise<CloudflaredInfo>;
+  TestPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
   SetAutoStart: (enabled: boolean) => Promise<boolean>;
   OpenDirectory: (kind: string) => Promise<void>;
   QuitApp: () => Promise<void>;
@@ -48,8 +55,9 @@ const FALLBACK_SNAPSHOT: DesktopSnapshot = {
   os: 'windows',
   arch: 'amd64',
   local_mcp_url: 'http://127.0.0.1:8765/mcp',
-  auth_mode: 'none',
+  auth_mode: 'token',
   auto_start: false,
+  cloudflared: { installed: false, managed: false },
   tunnel: { running: false, mode: 'none' },
   config: {
     host: '127.0.0.1',
@@ -161,6 +169,51 @@ export const desktopBridge = {
       return 'ah_preview_token_1234567890abcdef';
     }
     return app.GenerateAuthToken();
+  },
+
+  /** 重新生成认证令牌或 OAuth 密码并应用 */
+  async regenerateCredential(kind: 'token' | 'oauth_password'): Promise<DesktopSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return FALLBACK_SNAPSHOT;
+    }
+    return app.RegenerateCredential(kind);
+  },
+
+  /** 重新探测 cloudflared 状态 */
+  async refreshCloudflared(): Promise<CloudflaredInfo> {
+    const app = getWailsApp();
+    if (!app) {
+      return { installed: false, managed: false };
+    }
+    return app.RefreshCloudflared();
+  },
+
+  /** 一键安装 cloudflared 组件 */
+  async installCloudflared(): Promise<CloudflaredInfo> {
+    const app = getWailsApp();
+    if (!app) {
+      return { installed: true, managed: true, version: '2026.9.1' };
+    }
+    return app.InstallCloudflared();
+  },
+
+  /** 卸载托管安装的 cloudflared 组件 */
+  async uninstallCloudflared(): Promise<CloudflaredInfo> {
+    const app = getWailsApp();
+    if (!app) {
+      return { installed: false, managed: false };
+    }
+    return app.UninstallCloudflared();
+  },
+
+  /** 测试公网 MCP 地址连通性 */
+  async testPublicEndpoint(rawURL: string): Promise<EndpointTestResult> {
+    const app = getWailsApp();
+    if (!app) {
+      return { ok: true, status_code: 200, latency_ms: 85, message: '公网连接正常（HTTP 200 · 85 ms）' };
+    }
+    return app.TestPublicEndpoint(rawURL);
   },
 
   /** 设置系统登录开机自启 */

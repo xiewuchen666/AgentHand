@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { desktopBridge } from '../services/desktop-bridge';
-import type { AgentHandConfig, DesktopSnapshot, TunnelMode } from '../types/desktop';
+import type {
+  AgentHandConfig,
+  DesktopSnapshot,
+  EndpointTestResult,
+  TunnelMode,
+} from '../types/desktop';
 
 export interface DesktopRuntimeState {
   snapshot: DesktopSnapshot | null;
@@ -15,7 +20,11 @@ export interface DesktopRuntimeState {
   startTunnel: (mode: TunnelMode, token: string, publicURL: string) => Promise<void>;
   stopTunnel: () => Promise<void>;
   toggleAutoStart: (enabled: boolean) => Promise<void>;
-  generateToken: () => Promise<string | null>;
+  regenerateCredential: (kind: 'token' | 'oauth_password') => Promise<void>;
+  installCloudflared: () => Promise<void>;
+  uninstallCloudflared: () => Promise<void>;
+  refreshCloudflared: () => Promise<void>;
+  testPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
   openDirectory: (kind: 'home' | 'default' | 'recall' | 'logs') => Promise<void>;
   clearNotice: () => void;
 }
@@ -169,14 +178,78 @@ export function useDesktopRuntime(): DesktopRuntimeState {
     [refresh, showNotice],
   );
 
-  const generateToken = useCallback(async (): Promise<string | null> => {
+  const regenerateCredential = useCallback(
+    async (kind: 'token' | 'oauth_password') => {
+      setBusyAction(`regen-${kind}`);
+      try {
+        const next = await desktopBridge.regenerateCredential(kind);
+        setSnapshot(next);
+        showNotice('success', kind === 'token' ? '已重新生成认证令牌并生效' : '已重新生成 OAuth 密码并生效');
+      } catch (error) {
+        showNotice('error', `重置失败：${error instanceof Error ? error.message : String(error)}`);
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [showNotice],
+  );
+
+  const installCloudflared = useCallback(async () => {
+    setBusyAction('install-cf');
     try {
-      return await desktopBridge.generateAuthToken();
+      await desktopBridge.installCloudflared();
+      await refresh();
+      showNotice('success', 'Cloudflare Tunnel 组件安装成功');
     } catch (error) {
-      showNotice('error', `生成令牌失败：${error instanceof Error ? error.message : String(error)}`);
-      return null;
+      showNotice('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyAction(null);
     }
-  }, [showNotice]);
+  }, [refresh, showNotice]);
+
+  const uninstallCloudflared = useCallback(async () => {
+    setBusyAction('uninstall-cf');
+    try {
+      await desktopBridge.uninstallCloudflared();
+      await refresh();
+      showNotice('success', '已卸载托管的 Cloudflare Tunnel 组件');
+    } catch (error) {
+      showNotice('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [refresh, showNotice]);
+
+  const refreshCloudflared = useCallback(async () => {
+    setBusyAction('refresh-cf');
+    try {
+      await desktopBridge.refreshCloudflared();
+      await refresh();
+      showNotice('success', '已重新检测 Cloudflare Tunnel 组件状态');
+    } catch (error) {
+      showNotice('error', error instanceof Error ? error.message : String(error));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [refresh, showNotice]);
+
+  const testPublicEndpoint = useCallback(
+    async (rawURL: string): Promise<EndpointTestResult> => {
+      setBusyAction('test-endpoint');
+      try {
+        const res = await desktopBridge.testPublicEndpoint(rawURL);
+        showNotice(res.ok ? 'success' : 'error', res.message);
+        return res;
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        showNotice('error', msg);
+        return { ok: false, latency_ms: 0, message: msg };
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [showNotice],
+  );
 
   const openDirectory = useCallback(
     async (kind: 'home' | 'default' | 'recall' | 'logs') => {
@@ -202,7 +275,11 @@ export function useDesktopRuntime(): DesktopRuntimeState {
     startTunnel,
     stopTunnel,
     toggleAutoStart,
-    generateToken,
+    regenerateCredential,
+    installCloudflared,
+    uninstallCloudflared,
+    refreshCloudflared,
+    testPublicEndpoint,
     openDirectory,
     clearNotice,
   };

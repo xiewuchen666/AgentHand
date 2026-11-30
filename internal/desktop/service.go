@@ -37,6 +37,7 @@ type Snapshot struct {
 	AuthMode        string          `json:"auth_mode"`
 	AutoStart       bool            `json:"auto_start"`
 	CloudflaredPath string          `json:"cloudflared_path,omitempty"`
+	Cloudflared     CloudflaredInfo `json:"cloudflared"`
 	Tunnel          tunnel.Status   `json:"tunnel"`
 	Config          config.Config   `json:"config"`
 	Overview        map[string]any  `json:"overview,omitempty"`
@@ -60,6 +61,7 @@ type Manager struct {
 	rt           *app.Runtime
 	mcpServer    *mcp.Server
 	tunnelMgr    *tunnel.Manager
+	cloudflared  CloudflaredInfo
 	running      bool
 	starting     bool
 	startedAt    time.Time
@@ -68,7 +70,7 @@ type Manager struct {
 	serverDone   chan struct{}
 }
 
-// NewManager 加载配置并初始化桌面服务管理器（不立即启动网络监听）。
+// NewManager 加载配置、自动补齐首次访问凭据并初始化桌面服务管理器。
 func NewManager() (*Manager, error) {
 	cfg, err := config.FromEnv()
 	if err != nil {
@@ -77,10 +79,48 @@ func NewManager() (*Manager, error) {
 	if err := cfg.Normalize(); err != nil {
 		return nil, err
 	}
+	ensureDefaultCredentials(&cfg)
+	syncOAuthEnv(cfg)
 	return &Manager{
-		cfg:       cfg,
-		tunnelMgr: tunnel.NewManager(cfg.AgentHandHome),
+		cfg:         cfg,
+		tunnelMgr:   tunnel.NewManager(cfg.AgentHandHome),
+		cloudflared: InspectCloudflared(cfg.TunnelCloudflaredPath, cfg.AgentHandHome),
 	}, nil
+}
+
+// ensureDefaultCredentials 在首次运行时自动生成强随机认证令牌与 OAuth 密码并落盘，开箱即用。
+func ensureDefaultCredentials(cfg *config.Config) {
+	dirty := false
+	if strings.TrimSpace(cfg.AuthToken) == "" {
+		if tok, err := GenerateAuthToken(); err == nil {
+			cfg.AuthToken = tok
+			dirty = true
+		}
+	}
+	if strings.TrimSpace(cfg.OAuthPassword) == "" {
+		if pwd, err := GenerateOAuthPassword(); err == nil {
+			cfg.OAuthPassword = pwd
+			dirty = true
+		}
+	}
+	if strings.TrimSpace(cfg.OAuthTokenSecret) == "" {
+		if sec, err := generateRandomHex(32); err == nil {
+			cfg.OAuthTokenSecret = sec
+			dirty = true
+		}
+	}
+	if dirty {
+		_ = config.SavePersisted(*cfg)
+	}
+}
+
+func syncOAuthEnv(cfg config.Config) {
+	if strings.TrimSpace(cfg.OAuthPassword) != "" {
+		_ = os.Setenv("AGENTHAND_OAUTH_PASSWORD", cfg.OAuthPassword)
+	}
+	if strings.TrimSpace(cfg.OAuthTokenSecret) != "" {
+		_ = os.Setenv("AGENTHAND_OAUTH_TOKEN_SECRET", cfg.OAuthTokenSecret)
+	}
 }
 
 // Start 启动内嵌 MCP Runtime、HTTP Server 以及（如配置启用）Cloudflare Tunnel。
@@ -99,6 +139,7 @@ func (m *Manager) Start(parentCtx context.Context) error {
 		m.failStart(err)
 		return wrapUserError(err)
 	}
+	syncOAuthEnv(cfg)
 	if err := cfg.ValidateAuth(); err != nil {
 		m.failStart(err)
 		return wrapUserError(err)
@@ -228,6 +269,7 @@ func (m *Manager) SaveAndApplyConfig(ctx context.Context, next config.Config) (S
 	if err := next.Normalize(); err != nil {
 		return m.Snapshot(), wrapUserError(err)
 	}
+	syncOAuthEnv(next)
 	if err := next.ValidateAuth(); err != nil {
 		return m.Snapshot(), wrapUserError(err)
 	}
@@ -238,6 +280,7 @@ func (m *Manager) SaveAndApplyConfig(ctx context.Context, next config.Config) (S
 	m.mu.Lock()
 	m.cfg = next
 	m.tunnelMgr = tunnel.NewManager(next.AgentHandHome)
+	m.cloudflared = InspectCloudflared(next.TunnelCloudflaredPath, next.AgentHandHome)
 	m.mu.Unlock()
 
 	if wasRunning {
@@ -299,6 +342,84 @@ func (m *Manager) StopTunnel() (tunnel.Status, error) {
 	return tMgr.Status(), nil
 }
 
+// RegenerateCredential 重新生成认证令牌（token）或 OAuth 密码（oauth_password）并热重启生效。
+func (m *Manager) RegenerateCredential(ctx context.Context, kind string) (Snapshot, error) {
+	m.mu.RLock()
+	next := m.cfg
+	m.mu.RUnlock()
+
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "token":
+		tok, err := GenerateAuthToken()
+		if err != nil {
+			return m.Snapshot(), wrapUserError(err)
+		}
+		next.AuthToken = tok
+	case "oauth_password":
+		pwd, err := GenerateOAuthPassword()
+		if err != nil {
+			return m.Snapshot(), wrapUserError(err)
+		}
+		next.OAuthPassword = pwd
+	default:
+		return m.Snapshot(), errors.New("不支持的凭据类型。")
+	}
+	return m.SaveAndApplyConfig(ctx, next)
+}
+
+// RefreshCloudflared 重新探测本机 cloudflared 安装状态与版本号。
+func (m *Manager) RefreshCloudflared() CloudflaredInfo {
+	m.mu.RLock()
+	cfg := m.cfg
+	m.mu.RUnlock()
+	info := InspectCloudflared(cfg.TunnelCloudflaredPath, cfg.AgentHandHome)
+	m.mu.Lock()
+	m.cloudflared = info
+	m.mu.Unlock()
+	return info
+}
+
+// InstallCloudflaredComponent 下载并安装 cloudflared 到 ~/.agenthand/bin。
+func (m *Manager) InstallCloudflaredComponent(ctx context.Context) (CloudflaredInfo, error) {
+	m.mu.RLock()
+	homeDir := m.cfg.AgentHandHome
+	m.mu.RUnlock()
+	info, err := InstallCloudflared(ctx, homeDir)
+	if err != nil {
+		return info, err
+	}
+	m.mu.Lock()
+	m.cloudflared = info
+	m.mu.Unlock()
+	return info, nil
+}
+
+// UninstallCloudflaredComponent 停止隧道并卸载托管安装的 cloudflared。
+func (m *Manager) UninstallCloudflaredComponent() (CloudflaredInfo, error) {
+	_, _ = m.StopTunnel()
+	m.mu.RLock()
+	homeDir := m.cfg.AgentHandHome
+	configuredPath := m.cfg.TunnelCloudflaredPath
+	m.mu.RUnlock()
+	if err := UninstallCloudflared(homeDir); err != nil {
+		return m.RefreshCloudflared(), err
+	}
+	info := InspectCloudflared(configuredPath, homeDir)
+	m.mu.Lock()
+	m.cloudflared = info
+	m.mu.Unlock()
+	return info, nil
+}
+
+// TestPublicEndpoint 测试当前公网入口的连通性与延迟。
+func (m *Manager) TestPublicEndpoint(ctx context.Context, rawURL string) EndpointTestResult {
+	target := strings.TrimSpace(rawURL)
+	if target == "" {
+		target = m.Snapshot().PublicMCPURL
+	}
+	return TestPublicEndpoint(ctx, target)
+}
+
 // GenerateAuthToken 生成高熵随机 Bearer Token（带 ah_ 前缀便于识别）。
 func GenerateAuthToken() (string, error) {
 	buf := make([]byte, 24)
@@ -318,6 +439,7 @@ func (m *Manager) Snapshot() Snapshot {
 	startedAt := m.startedAt
 	lastError := m.lastError
 	tMgr := m.tunnelMgr
+	cfInfo := m.cloudflared
 	m.mu.RUnlock()
 
 	var tunnelStatus tunnel.Status
@@ -327,7 +449,7 @@ func (m *Manager) Snapshot() Snapshot {
 			tunnelStatus.LastError = formatUserError(errors.New(tunnelStatus.LastError))
 		}
 	}
-	cloudflaredPath, _ := tunnel.ResolveBinary(cfg.TunnelCloudflaredPath, cfg.AgentHandHome)
+	cloudflaredPath := cfInfo.Path
 
 	localHost := cfg.Host
 	if localHost == "" || localHost == "0.0.0.0" || localHost == "::" {
@@ -389,6 +511,7 @@ func (m *Manager) Snapshot() Snapshot {
 		AuthMode:        authMode,
 		AutoStart:       autoStart,
 		CloudflaredPath: cloudflaredPath,
+		Cloudflared:     cfInfo,
 		Tunnel:          tunnelStatus,
 		Config:          cfg,
 		Overview:        overview,
