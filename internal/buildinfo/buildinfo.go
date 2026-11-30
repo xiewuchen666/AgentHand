@@ -12,7 +12,7 @@ var (
 	Version    = "0.0.0-dev"
 	Commit     string
 	BuildDate  string
-	GitHubRepo = ""
+	GitHubRepo = "xiewuchen666/AgentHand"
 )
 
 type Info struct {
