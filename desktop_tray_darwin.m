@@ -85,7 +85,8 @@ void macTraySetup(const void *iconBytes, int iconLen, int startHidden) {
                         NSImage *img = [[NSImage alloc] initWithData:iconData];
                         if (img != nil) {
                             [img setSize:NSMakeSize(18, 18)];
-                            [img setTemplate:NO];
+                            // 开启 macOS 原生模板图标模式：深色菜单栏自动渲染纯白，浅色菜单栏自动渲染纯黑。
+                            [img setTemplate:YES];
                             gStatusItem.button.image = img;
                             [img release];
                         }

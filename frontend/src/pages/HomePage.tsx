@@ -11,7 +11,8 @@ import {
   Square,
 } from 'lucide-react';
 import { useCallback, useState } from 'react';
-import appIconUrl from '../assets/agenthand-icon-1024.png';
+import appIconDarkUrl from '../assets/agenthand-icon-dark.png';
+import appIconLightUrl from '../assets/agenthand-icon-light.png';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
 import { StatusBadge } from '../components/StatusBadge';
@@ -115,9 +116,14 @@ export function HomePage({
         <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <img
-              src={appIconUrl}
+              src={appIconLightUrl}
               alt="AgentHand"
-              className="h-12 w-12 shrink-0 rounded-[11px] object-cover shadow-xs"
+              className="h-12 w-12 shrink-0 object-contain dark:hidden"
+            />
+            <img
+              src={appIconDarkUrl}
+              alt="AgentHand"
+              className="hidden h-12 w-12 shrink-0 object-contain dark:block"
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">

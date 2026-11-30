@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Blocks, Home, Link2, Settings, X } from 'lucide-react';
-import appIconUrl from '../assets/agenthand-icon-1024.png';
+import appIconDarkUrl from '../assets/agenthand-icon-dark.png';
+import appIconLightUrl from '../assets/agenthand-icon-light.png';
 import type { NavTab } from '../types/desktop';
 
 interface AppShellProps {
@@ -39,9 +40,14 @@ export function AppShell({
       <aside className="flex w-[176px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-2.5 py-3.5">
         <div className="mb-5 flex items-center gap-2.5 px-2">
           <img
-            src={appIconUrl}
+            src={appIconLightUrl}
             alt="AgentHand"
-            className="h-7 w-7 rounded-[7px] object-cover shadow-xs"
+            className="h-7 w-7 shrink-0 object-contain dark:hidden"
+          />
+          <img
+            src={appIconDarkUrl}
+            alt="AgentHand"
+            className="hidden h-7 w-7 shrink-0 object-contain dark:block"
           />
           <div className="min-w-0">
             <div className="truncate text-[14px] font-semibold leading-tight tracking-tight">

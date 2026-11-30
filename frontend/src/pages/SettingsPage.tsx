@@ -1,6 +1,7 @@
 import { ExternalLink, FolderOpen, LogOut, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import fullLogoUrl from '../assets/agenthand-logo.svg';
+import fullLogoDarkUrl from '../assets/agenthand-logo-dark.png';
+import fullLogoLightUrl from '../assets/agenthand-logo-light.png';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
 import { StatusBadge } from '../components/StatusBadge';
@@ -343,9 +344,14 @@ export function SettingsPage({
         <SectionCard title="关于 AgentHand">
           <div className="flex items-center justify-between gap-4 px-4 py-4">
             <img
-              src={fullLogoUrl}
+              src={fullLogoLightUrl}
               alt="AgentHand Logo"
-              className="h-11 w-auto max-w-[200px] object-contain"
+              className="h-8 w-auto max-w-[190px] object-contain dark:hidden"
+            />
+            <img
+              src={fullLogoDarkUrl}
+              alt="AgentHand Logo"
+              className="hidden h-8 w-auto max-w-[190px] object-contain dark:block"
             />
             <span className="text-[12px] text-slate-500 dark:text-slate-400">
               赋予AI一双万能的手

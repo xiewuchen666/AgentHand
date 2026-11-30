@@ -65,8 +65,8 @@ func startSystemTray(startHidden bool, onShow, onRestart, onQuit func()) func() 
 	if startHidden {
 		hiddenFlag = C.int(1)
 	}
-	if len(appIconPNG) > 0 {
-		C.macTraySetup(unsafe.Pointer(&appIconPNG[0]), C.int(len(appIconPNG)), hiddenFlag)
+	if len(macTrayIconPNG) > 0 {
+		C.macTraySetup(unsafe.Pointer(&macTrayIconPNG[0]), C.int(len(macTrayIconPNG)), hiddenFlag)
 	} else {
 		C.macTraySetup(nil, 0, hiddenFlag)
 	}
