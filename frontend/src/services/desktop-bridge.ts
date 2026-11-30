@@ -1,0 +1,192 @@
+import type {
+  AgentHandConfig,
+  DesktopSnapshot,
+  RuntimeAnalytics,
+  TunnelMode,
+  TunnelStatus,
+} from '../types/desktop';
+
+/** Wails 运行时注入的 Go 绑定接口声明 */
+interface WailsDesktopBinding {
+  GetSnapshot: () => Promise<DesktopSnapshot>;
+  GetAnalytics: () => Promise<RuntimeAnalytics>;
+  StartService: () => Promise<DesktopSnapshot>;
+  StopService: () => Promise<DesktopSnapshot>;
+  RestartService: () => Promise<DesktopSnapshot>;
+  SaveAndApplyConfig: (cfg: AgentHandConfig) => Promise<DesktopSnapshot>;
+  StartTunnel: (mode: string, token: string, publicURL: string) => Promise<TunnelStatus>;
+  StopTunnel: () => Promise<TunnelStatus>;
+  GenerateAuthToken: () => Promise<string>;
+  SetAutoStart: (enabled: boolean) => Promise<boolean>;
+  OpenDirectory: (kind: string) => Promise<void>;
+  QuitApp: () => Promise<void>;
+}
+
+declare global {
+  interface Window {
+    go?: {
+      main?: {
+        DesktopApp?: WailsDesktopBinding;
+      };
+    };
+  }
+}
+
+/**
+ * 获取 Wails 注入的后端绑定实例；纯浏览器预览模式下返回 null
+ * @returns Wails 绑定实例或 null
+ */
+function getWailsApp(): WailsDesktopBinding | null {
+  return window.go?.main?.DesktopApp ?? null;
+}
+
+const FALLBACK_SNAPSHOT: DesktopSnapshot = {
+  running: true,
+  starting: false,
+  version: '0.0.0-preview',
+  commit: 'local',
+  os: 'windows',
+  arch: 'amd64',
+  local_mcp_url: 'http://127.0.0.1:8765/mcp',
+  auth_mode: 'none',
+  auto_start: false,
+  tunnel: { running: false, mode: 'none' },
+  config: {
+    host: '127.0.0.1',
+    port: 8765,
+    oauth_enabled: false,
+    log_level: 'info',
+    browser_enabled: false,
+    browser_reuse_existing_cdp: false,
+    tunnel_mode: 'none',
+  },
+  overview: {
+    tools_count: 23,
+    browser_enabled: false,
+    skills: { count: 0 },
+    plugins: { count: 0, available: true },
+    mcp: { count: 0 },
+    recall: { count: 0, store_dir: '~/.agenthand/recall' },
+    tasks: { active: 0, total: 0 },
+  },
+  paths: {
+    home_dir: '~/.agenthand',
+    default_dir: '~/AgentHand',
+    recall_dir: '~/.agenthand/recall',
+    logs_dir: '~/.agenthand/logs',
+    config_file: '~/.agenthand/config.json',
+  },
+};
+
+/**
+ * 封装对 Go 桌面宿主的全部 IPC 调用，屏蔽 Wails 绑定细节
+ */
+export const desktopBridge = {
+  /** 获取桌面端状态快照 */
+  async getSnapshot(): Promise<DesktopSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return FALLBACK_SNAPSHOT;
+    }
+    return app.GetSnapshot();
+  },
+
+  /** 获取实时工具调用与进程资源指标 */
+  async getAnalytics(): Promise<RuntimeAnalytics> {
+    const app = getWailsApp();
+    if (!app) {
+      return { ok: true, total_calls: 0, total_errors: 0, active_calls: 0, tool_stats: [], recent_calls: [] };
+    }
+    return app.GetAnalytics();
+  },
+
+  /** 启动本地 MCP 服务 */
+  async startService(): Promise<DesktopSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return { ...FALLBACK_SNAPSHOT, running: true };
+    }
+    return app.StartService();
+  },
+
+  /** 停止本地 MCP 服务 */
+  async stopService(): Promise<DesktopSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return { ...FALLBACK_SNAPSHOT, running: false };
+    }
+    return app.StopService();
+  },
+
+  /** 重启本地 MCP 服务 */
+  async restartService(): Promise<DesktopSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return FALLBACK_SNAPSHOT;
+    }
+    return app.RestartService();
+  },
+
+  /** 保存配置并按需重启服务生效 */
+  async saveAndApplyConfig(cfg: AgentHandConfig): Promise<DesktopSnapshot> {
+    const app = getWailsApp();
+    if (!app) {
+      return { ...FALLBACK_SNAPSHOT, config: cfg };
+    }
+    return app.SaveAndApplyConfig(cfg);
+  },
+
+  /** 启动 Cloudflare Tunnel */
+  async startTunnel(mode: TunnelMode, token: string, publicURL: string): Promise<TunnelStatus> {
+    const app = getWailsApp();
+    if (!app) {
+      return { running: true, mode, public_url: publicURL || 'https://preview.trycloudflare.com' };
+    }
+    return app.StartTunnel(mode, token, publicURL);
+  },
+
+  /** 停止 Cloudflare Tunnel */
+  async stopTunnel(): Promise<TunnelStatus> {
+    const app = getWailsApp();
+    if (!app) {
+      return { running: false, mode: 'none' };
+    }
+    return app.StopTunnel();
+  },
+
+  /** 生成随机高熵 Bearer Token */
+  async generateAuthToken(): Promise<string> {
+    const app = getWailsApp();
+    if (!app) {
+      return 'ah_preview_token_1234567890abcdef';
+    }
+    return app.GenerateAuthToken();
+  },
+
+  /** 设置系统登录开机自启 */
+  async setAutoStart(enabled: boolean): Promise<boolean> {
+    const app = getWailsApp();
+    if (!app) {
+      return enabled;
+    }
+    return app.SetAutoStart(enabled);
+  },
+
+  /** 打开本机指定目录 */
+  async openDirectory(kind: 'home' | 'default' | 'recall' | 'logs'): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      return;
+    }
+    await app.OpenDirectory(kind);
+  },
+
+  /** 彻底退出桌面应用 */
+  async quitApp(): Promise<void> {
+    const app = getWailsApp();
+    if (!app) {
+      return;
+    }
+    await app.QuitApp();
+  },
+};

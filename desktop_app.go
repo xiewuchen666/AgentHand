@@ -1,0 +1,144 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"sync/atomic"
+
+	"agenthand/internal/config"
+	"agenthand/internal/desktop"
+	"agenthand/internal/tunnel"
+	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+// DesktopApp 是暴露给 React 前端的 Wails Bindings 宿主对象。
+type DesktopApp struct {
+	ctx        context.Context
+	manager    *desktop.Manager
+	quitting   atomic.Bool
+	stopTray   func()
+	background bool
+}
+
+// NewDesktopApp 初始化内嵌桌面服务管理器。
+func NewDesktopApp(background bool) (*DesktopApp, error) {
+	mgr, err := desktop.NewManager()
+	if err != nil {
+		return nil, err
+	}
+	return &DesktopApp{
+		manager:    mgr,
+		background: background,
+	}, nil
+}
+
+func (a *DesktopApp) startup(ctx context.Context) {
+	a.ctx = ctx
+	// 启动内嵌 MCP Core 与已配置的 Tunnel，不阻塞主窗口渲染。
+	go func() {
+		if err := a.manager.Start(ctx); err != nil {
+			slog.Error("auto-start embedded AgentHand runtime failed", "error", err)
+		}
+	}()
+	a.stopTray = startSystemTray(
+		func() { a.ShowWindow() },
+		func() { _, _ = a.RestartService() },
+		func() { a.QuitApp() },
+	)
+}
+
+func (a *DesktopApp) beforeClose(ctx context.Context) (prevent bool) {
+	// 仅在点击「退出应用」时真正退出；点击窗口右上角关闭时最小化到系统托盘保持 MCP 服务在线。
+	if a.quitting.Load() {
+		return false
+	}
+	wailsruntime.WindowHide(ctx)
+	return true
+}
+
+func (a *DesktopApp) shutdown(_ context.Context) {
+	if a.stopTray != nil {
+		a.stopTray()
+	}
+	if err := a.manager.Stop(); err != nil {
+		slog.Warn("shutdown embedded runtime returned error", "error", err)
+	}
+}
+
+// ShowWindow 显示并置顶主窗口（供托盘双击与单实例二次唤醒调用）。
+func (a *DesktopApp) ShowWindow() {
+	if a.ctx == nil {
+		return
+	}
+	wailsruntime.WindowUnminimise(a.ctx)
+	wailsruntime.WindowShow(a.ctx)
+}
+
+// QuitApp 彻底退出桌面应用并优雅停止后台服务。
+func (a *DesktopApp) QuitApp() {
+	a.quitting.Store(true)
+	if a.ctx != nil {
+		wailsruntime.Quit(a.ctx)
+	}
+}
+
+// GetSnapshot 返回当前运行状态、连接地址、配置与能力概览快照。
+func (a *DesktopApp) GetSnapshot() desktop.Snapshot {
+	return a.manager.Snapshot()
+}
+
+// GetAnalytics 返回实时工具调用统计与 Go 进程资源指标。
+func (a *DesktopApp) GetAnalytics() map[string]any {
+	return a.manager.Analytics()
+}
+
+// StartService 启动内嵌 MCP Core 服务。
+func (a *DesktopApp) StartService() (desktop.Snapshot, error) {
+	err := a.manager.Start(a.ctx)
+	return a.manager.Snapshot(), err
+}
+
+// StopService 停止内嵌 MCP Core 与 Cloudflare Tunnel。
+func (a *DesktopApp) StopService() (desktop.Snapshot, error) {
+	err := a.manager.Stop()
+	return a.manager.Snapshot(), err
+}
+
+// RestartService 重启内嵌服务。
+func (a *DesktopApp) RestartService() (desktop.Snapshot, error) {
+	err := a.manager.Restart(a.ctx)
+	return a.manager.Snapshot(), err
+}
+
+// SaveAndApplyConfig 持久化配置并在服务运行时自动热重启生效。
+func (a *DesktopApp) SaveAndApplyConfig(cfg config.Config) (desktop.Snapshot, error) {
+	return a.manager.SaveAndApplyConfig(a.ctx, cfg)
+}
+
+// StartTunnel 启动 Cloudflare Quick 或 Named Tunnel。
+func (a *DesktopApp) StartTunnel(mode, token, publicURL string) (tunnel.Status, error) {
+	return a.manager.StartTunnel(a.ctx, mode, token, publicURL)
+}
+
+// StopTunnel 停止当前运行的 Cloudflare Tunnel。
+func (a *DesktopApp) StopTunnel() (tunnel.Status, error) {
+	return a.manager.StopTunnel()
+}
+
+// GenerateAuthToken 生成随机高熵 Bearer Token。
+func (a *DesktopApp) GenerateAuthToken() (string, error) {
+	return desktop.GenerateAuthToken()
+}
+
+// SetAutoStart 开启或关闭系统登录自动启动。
+func (a *DesktopApp) SetAutoStart(enabled bool) (bool, error) {
+	if err := desktop.SetAutoStart(enabled); err != nil {
+		return false, err
+	}
+	return desktop.IsAutoStartEnabled()
+}
+
+// OpenDirectory 打开本机对应目录（home / default / recall / logs）。
+func (a *DesktopApp) OpenDirectory(kind string) error {
+	return a.manager.OpenDirectory(kind)
+}

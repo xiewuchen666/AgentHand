@@ -1,0 +1,70 @@
+package main
+
+import (
+	"embed"
+	"fmt"
+	"os"
+	"slices"
+
+	"github.com/wailsapp/wails/v2"
+	"github.com/wailsapp/wails/v2/pkg/options"
+	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/mac"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
+)
+
+//go:embed all:frontend/dist
+var frontendAssets embed.FS
+
+func main() {
+	background := slices.Contains(os.Args[1:], "--background")
+	desktopApp, err := NewDesktopApp(background)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "agenthand desktop init failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	err = wails.Run(&options.App{
+		Title:             "AgentHand",
+		Width:             1060,
+		Height:            720,
+		MinWidth:          900,
+		MinHeight:         620,
+		StartHidden:       background,
+		HideWindowOnClose: true,
+		AssetServer: &assetserver.Options{
+			Assets: frontendAssets,
+		},
+		BackgroundColour: &options.RGBA{R: 245, G: 246, B: 248, A: 255},
+		OnStartup:        desktopApp.startup,
+		OnBeforeClose:    desktopApp.beforeClose,
+		OnShutdown:       desktopApp.shutdown,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "com.agenthand.desktop.singleinstance",
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				desktopApp.ShowWindow()
+			},
+		},
+		Bind: []any{
+			desktopApp,
+		},
+		Windows: &windows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+			Theme:                windows.SystemDefault,
+		},
+		Mac: &mac.Options{
+			TitleBar:             mac.TitleBarDefault(),
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+			About: &mac.AboutInfo{
+				Title:   "AgentHand",
+				Message: "本地设备 MCP 运行时与桌面控制台",
+			},
+		},
+	})
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "agenthand desktop error: %v\n", err)
+		os.Exit(1)
+	}
+}

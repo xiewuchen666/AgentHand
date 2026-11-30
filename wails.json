@@ -1,0 +1,19 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "AgentHand",
+  "outputfilename": "AgentHand",
+  "frontend:install": "npm install",
+  "frontend:build": "npm run build",
+  "frontend:dev:watcher": "npm run dev",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "AgentHand"
+  },
+  "info": {
+    "companyName": "AgentHand",
+    "productName": "AgentHand",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright (c) 2026 AgentHand",
+    "comments": "Local MCP Device Runtime & Control Panel"
+  }
+}

@@ -1,0 +1,128 @@
+/** 一级导航标识，顺序固定为主页 / 连接 / 能力 / 活动 / 设置 */
+export type NavTab = 'home' | 'connections' | 'capabilities' | 'activity' | 'settings';
+
+/** 界面外观主题偏好 */
+export type ThemeMode = 'system' | 'light' | 'dark';
+
+/** Cloudflare Tunnel 运行模式 */
+export type TunnelMode = 'none' | 'quick' | 'named';
+
+/** AgentHand 持久化配置模型（与 Go internal/config.Config 对齐） */
+export interface AgentHandConfig {
+  agenthand_home?: string;
+  agenthand_default_dir?: string;
+  host: string;
+  port: number;
+  auth_token?: string;
+  oauth_enabled: boolean;
+  oauth_server_url?: string;
+  oauth_access_token_ttl_seconds?: number;
+  oauth_access_token_never_expires?: boolean;
+  log_level: 'debug' | 'info' | 'warn' | 'error';
+  browser_enabled: boolean;
+  browser_executable_path?: string;
+  browser_cdp_url?: string;
+  browser_reuse_existing_cdp: boolean;
+  tunnel_mode?: TunnelMode;
+  tunnel_token?: string;
+  tunnel_public_url?: string;
+  tunnel_cloudflared_path?: string;
+  trusted_proxy_cidrs?: string[];
+}
+
+/** Cloudflare Tunnel 实时状态 */
+export interface TunnelStatus {
+  running: boolean;
+  mode: TunnelMode;
+  public_url?: string;
+  target_url?: string;
+  cloudflared_path?: string;
+  started_at?: string;
+  last_error?: string;
+}
+
+/** 数据与配置目录路径集合 */
+export interface DirectoryPaths {
+  home_dir: string;
+  default_dir: string;
+  recall_dir: string;
+  logs_dir: string;
+  config_file: string;
+}
+
+/** 扩展能力数量概览 */
+export interface RuntimeOverview {
+  tools_count?: number;
+  browser_enabled?: boolean;
+  skills?: { count: number };
+  plugins?: { count: number; available: boolean };
+  mcp?: { count: number };
+  recall?: { count: number; store_dir: string };
+  tasks?: { active?: number; blocked?: number; completed?: number; total?: number };
+}
+
+/** 桌面控制面板聚合状态快照 */
+export interface DesktopSnapshot {
+  running: boolean;
+  starting: boolean;
+  last_error?: string;
+  started_at?: string;
+  version: string;
+  commit: string;
+  os: string;
+  arch: string;
+  local_mcp_url: string;
+  public_mcp_url?: string;
+  auth_mode: 'none' | 'token' | 'oauth' | 'oauth+token';
+  auto_start: boolean;
+  cloudflared_path?: string;
+  tunnel: TunnelStatus;
+  config: AgentHandConfig;
+  overview?: RuntimeOverview;
+  paths: DirectoryPaths;
+}
+
+/** 单个工具的调用统计指标 */
+export interface ToolStat {
+  tool: string;
+  calls: number;
+  errors: number;
+  error_rate?: number;
+  p50_ms?: number;
+  p95_ms?: number;
+  p99_ms?: number;
+  avg_ms?: number;
+}
+
+/** 单次工具调用的安全元数据记录 */
+export interface RecentToolCall {
+  tool: string;
+  source: string;
+  started_at: string;
+  duration_ms: number;
+  ok: boolean;
+  error_code?: string;
+  error_category?: string;
+}
+
+/** Go 进程运行资源指标 */
+export interface ProcessMetrics {
+  heap_alloc_bytes?: number;
+  heap_inuse_bytes?: number;
+  goroutines?: number;
+  num_gc?: number;
+  uptime_seconds?: number;
+}
+
+/** 活动页实时分析数据 */
+export interface RuntimeAnalytics {
+  ok: boolean;
+  started_at?: string;
+  total_calls: number;
+  total_errors: number;
+  active_calls: number;
+  window_calls?: number;
+  tool_stats?: ToolStat[];
+  recent_calls?: RecentToolCall[];
+  process?: ProcessMetrics;
+}
