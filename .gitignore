@@ -1,0 +1,39 @@
+# Go / 二进制构建产物
+/bin/
+/build/bin/
+/dist/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+*.app/
+*.dmg
+
+# Wails 自动生成与临时产物
+frontend/wailsjs/
+build/windows/installer/
+
+# 前端依赖与构建产物
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# 环境变量与本地敏感配置
+.env
+.env.*
+!.env.example
+
+# 操作系统与编辑器杂项
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*.log
