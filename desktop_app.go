@@ -41,6 +41,7 @@ func (a *DesktopApp) startup(ctx context.Context) {
 		}
 	}()
 	a.stopTray = startSystemTray(
+		a.background,
 		func() { a.ShowWindow() },
 		func() { _, _ = a.RestartService() },
 		func() { a.QuitApp() },

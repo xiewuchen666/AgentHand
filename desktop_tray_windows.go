@@ -120,7 +120,7 @@ type trayCallbacks struct {
 var activeTrayCallbacks trayCallbacks
 
 // startSystemTray 启动纯 Win32 系统托盘消息循环，免 CGo 依赖。
-func startSystemTray(onShow, onRestart, onQuit func()) func() {
+func startSystemTray(_ bool, onShow, onRestart, onQuit func()) func() {
 	activeTrayCallbacks = trayCallbacks{
 		onShow:    onShow,
 		onRestart: onRestart,

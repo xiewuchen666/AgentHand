@@ -2,7 +2,7 @@
 
 package main
 
-func startSystemTray(_, _, _ func()) func() {
+func startSystemTray(_ bool, _, _, _ func()) func() {
 	return func() {}
 }
 

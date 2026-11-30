@@ -6,7 +6,7 @@ package main
 #cgo darwin CFLAGS: -x objective-c
 #cgo darwin LDFLAGS: -framework Cocoa
 
-extern void macTraySetup(const void *iconBytes, int iconLen);
+extern void macTraySetup(const void *iconBytes, int iconLen, int startHidden);
 extern void macTrayActivateApp(void);
 extern void macTrayTeardown(void);
 */
@@ -54,17 +54,21 @@ func goMacTrayOnQuit() {
 }
 
 // startSystemTray 初始化 macOS 顶部状态栏图标并隐藏底部程序坞 Dock 图标。
-func startSystemTray(onShow, onRestart, onQuit func()) func() {
+func startSystemTray(startHidden bool, onShow, onRestart, onQuit func()) func() {
 	macTrayMu.Lock()
 	macTrayOnShow = onShow
 	macTrayOnRestart = onRestart
 	macTrayOnQuit = onQuit
 	macTrayMu.Unlock()
 
+	hiddenFlag := C.int(0)
+	if startHidden {
+		hiddenFlag = C.int(1)
+	}
 	if len(appIconPNG) > 0 {
-		C.macTraySetup(unsafe.Pointer(&appIconPNG[0]), C.int(len(appIconPNG)))
+		C.macTraySetup(unsafe.Pointer(&appIconPNG[0]), C.int(len(appIconPNG)), hiddenFlag)
 	} else {
-		C.macTraySetup(nil, 0)
+		C.macTraySetup(nil, 0, hiddenFlag)
 	}
 	return func() {
 		C.macTrayTeardown()
