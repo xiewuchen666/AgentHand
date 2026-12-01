@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Eye, EyeOff, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
 import type {
@@ -8,6 +9,12 @@ import type {
   EndpointTestResult,
   TunnelMode,
 } from '../types/desktop';
+
+type PendingConfirmAction =
+  | { kind: 'regen-token' }
+  | { kind: 'regen-oauth_password' }
+  | { kind: 'uninstall-cf' }
+  | null;
 
 interface ConnectionsPageProps {
   snapshot: DesktopSnapshot;
@@ -49,17 +56,25 @@ export function ConnectionsPage({
     snapshot.config.tunnel_public_url || snapshot.config.oauth_server_url || '',
   );
   const [fixedToken, setFixedToken] = useState(snapshot.config.tunnel_token || '');
+  const [fixedDirty, setFixedDirty] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<EndpointTestResult | null>(null);
+  const [pendingConfirm, setPendingConfirm] = useState<PendingConfirmAction>(null);
 
   useEffect(() => {
-    setCustomPort(String(snapshot.config.port));
-  }, [snapshot.config.port]);
+    // 用户展开编辑自定义端口期间不因轮询覆盖正在输入的值
+    if (!portExpanded) {
+      setCustomPort(String(snapshot.config.port));
+    }
+  }, [portExpanded, snapshot.config.port]);
 
   useEffect(() => {
-    setFixedDomain(snapshot.config.tunnel_public_url || snapshot.config.oauth_server_url || '');
-    setFixedToken(snapshot.config.tunnel_token || '');
+    if (!fixedDirty) {
+      setFixedDomain(snapshot.config.tunnel_public_url || snapshot.config.oauth_server_url || '');
+      setFixedToken(snapshot.config.tunnel_token || '');
+    }
   }, [
+    fixedDirty,
     snapshot.config.tunnel_public_url,
     snapshot.config.oauth_server_url,
     snapshot.config.tunnel_token,
@@ -96,7 +111,52 @@ export function ConnectionsPage({
       return;
     }
     await onStartTunnel('named', cleanToken, cleanDomain);
+    setFixedDirty(false);
   }, [fixedDomain, fixedToken, onStartTunnel]);
+
+  const handleConfirmAction = useCallback(async () => {
+    if (!pendingConfirm) {
+      return;
+    }
+    const action = pendingConfirm;
+    setPendingConfirm(null);
+    if (action.kind === 'regen-token') {
+      await onRegenerateCredential('token');
+    } else if (action.kind === 'regen-oauth_password') {
+      await onRegenerateCredential('oauth_password');
+    } else if (action.kind === 'uninstall-cf') {
+      await onUninstallCloudflared();
+    }
+  }, [onRegenerateCredential, onUninstallCloudflared, pendingConfirm]);
+
+  const confirmDialogCopy = (() => {
+    if (!pendingConfirm) {
+      return null;
+    }
+    switch (pendingConfirm.kind) {
+      case 'regen-token':
+        return {
+          title: '确认重新生成认证令牌？',
+          description:
+            '重新生成后，旧的 Bearer Token 将立即失效，所有使用旧令牌直连的本地或远程 MCP 客户端需要更新为新令牌。',
+          confirmLabel: '确认重置',
+        };
+      case 'regen-oauth_password':
+        return {
+          title: '确认重新生成 OAuth 密码？',
+          description:
+            '重新生成后，后续通过浏览器进行 MCP OAuth 授权登录时需要使用新密码，请及时保存。',
+          confirmLabel: '确认重置',
+        };
+      case 'uninstall-cf':
+        return {
+          title: '确认卸载 Cloudflare Tunnel 组件？',
+          description:
+            '卸载会先停止当前公网隧道并移除由 AgentHand 托管的 cloudflared 可执行文件，之后如需公网直连需重新安装。',
+          confirmLabel: '确认卸载',
+        };
+    }
+  })();
 
   const handleTestPublic = useCallback(async () => {
     const target = snapshot.public_mcp_url || '';
@@ -130,10 +190,20 @@ export function ConnectionsPage({
           label={
             <span className="inline-flex items-center gap-2">
               <span>本地地址</span>
-              {snapshot.running && snapshot.connection_mode === 'local' && (
+              {snapshot.running ? (
                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  当前方式
+                  运行中
+                </span>
+              ) : snapshot.starting ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-950/60 dark:text-amber-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />
+                  启动中
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                  未运行
                 </span>
               )}
             </span>
@@ -217,7 +287,7 @@ export function ConnectionsPage({
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={() => void onRegenerateCredential('token')}
+                onClick={() => setPendingConfirm({ kind: 'regen-token' })}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 title="重新生成认证令牌"
               >
@@ -253,7 +323,7 @@ export function ConnectionsPage({
               <button
                 type="button"
                 disabled={busyAction !== null}
-                onClick={() => void onRegenerateCredential('oauth_password')}
+                onClick={() => setPendingConfirm({ kind: 'regen-oauth_password' })}
                 className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-subtle)] text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer"
                 title="重新生成 OAuth 密码"
               >
@@ -305,10 +375,10 @@ export function ConnectionsPage({
                 <button
                   type="button"
                   disabled={busyAction !== null}
-                  onClick={() => void onUninstallCloudflared()}
+                  onClick={() => setPendingConfirm({ kind: 'uninstall-cf' })}
                   className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
                 >
-                  卸载
+                  {busyAction === 'uninstall-cf' ? '卸载中...' : '卸载'}
                 </button>
               )}
             </div>
@@ -356,7 +426,7 @@ export function ConnectionsPage({
                   onClick={() => void onStopTunnel()}
                   className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] px-3 text-[12px] font-medium text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
                 >
-                  停用
+                  {busyAction === 'tunnel-stop' ? '停用中...' : '停用'}
                 </button>
               )}
               <button
@@ -407,7 +477,7 @@ export function ConnectionsPage({
               onClick={() => void onStartTunnel('quick', '', '')}
               className="inline-flex h-7 items-center rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
             >
-              {busyAction === 'tunnel' ? '生成中...' : '生成临时地址'}
+              {busyAction === 'tunnel-quick' ? '生成中...' : '生成临时地址'}
             </button>
           }
         />
@@ -424,14 +494,20 @@ export function ConnectionsPage({
           <input
             type="url"
             value={fixedDomain}
-            onChange={(e) => setFixedDomain(e.target.value)}
+            onChange={(e) => {
+              setFixedDomain(e.target.value);
+              setFixedDirty(true);
+            }}
             placeholder="https://hand.yourdomain.com"
             className="h-9 w-full rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-3 text-[12.5px] outline-none focus:border-blue-500 select-text"
           />
           <input
             type="password"
             value={fixedToken}
-            onChange={(e) => setFixedToken(e.target.value)}
+            onChange={(e) => {
+              setFixedToken(e.target.value);
+              setFixedDirty(true);
+            }}
             placeholder="Cloudflare Tunnel Token"
             className="h-9 w-full rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-3 font-mono text-[12.5px] outline-none focus:border-blue-500 select-text"
           />
@@ -442,11 +518,21 @@ export function ConnectionsPage({
               onClick={() => void handleApplyFixedDomain()}
               className="inline-flex h-8 items-center rounded-[7px] border border-[var(--border-subtle)] bg-slate-100/80 px-3.5 text-[12.5px] font-medium hover:bg-slate-200/80 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-40 cursor-pointer"
             >
-              应用固定域名
+              {busyAction === 'tunnel-named' ? '连接中...' : '应用固定域名'}
             </button>
           </div>
         </div>
       </SectionCard>
+
+      <ConfirmModal
+        open={Boolean(confirmDialogCopy)}
+        title={confirmDialogCopy?.title ?? ''}
+        description={confirmDialogCopy?.description ?? ''}
+        confirmLabel={confirmDialogCopy?.confirmLabel}
+        busy={busyAction !== null}
+        onConfirm={() => void handleConfirmAction()}
+        onCancel={() => setPendingConfirm(null)}
+      />
     </div>
   );
 }

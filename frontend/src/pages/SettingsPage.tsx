@@ -1,4 +1,14 @@
-import { ExternalLink, FolderOpen, LogOut, Monitor, Moon, RefreshCw, Sun } from 'lucide-react';
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  FolderOpen,
+  LogOut,
+  Monitor,
+  Moon,
+  RefreshCw,
+  Sun,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import fullLogoDarkUrl from '../assets/agenthand-logo-dark.png';
 import fullLogoLightUrl from '../assets/agenthand-logo-light.png';
@@ -30,7 +40,7 @@ interface SettingsPageProps {
 
 const SUB_TABS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'permissions', label: '权限' },
-  { id: 'startup', label: '开机启动' },
+  { id: 'startup', label: '常规与启动' },
   { id: 'logs', label: '日志' },
   { id: 'appearance', label: '外观' },
   { id: 'about', label: '关于' },
@@ -57,6 +67,16 @@ export function SettingsPage({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateResult, setUpdateResult] = useState<AppUpdateResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [dirExpanded, setDirExpanded] = useState(false);
+  const [defaultDirInput, setDefaultDirInput] = useState(
+    snapshot.config.agenthand_default_dir || snapshot.paths.default_dir,
+  );
+
+  useEffect(() => {
+    if (!dirExpanded) {
+      setDefaultDirInput(snapshot.config.agenthand_default_dir || snapshot.paths.default_dir);
+    }
+  }, [dirExpanded, snapshot.config.agenthand_default_dir, snapshot.paths.default_dir]);
 
   const loadPermissions = useCallback(async () => {
     try {
@@ -117,7 +137,23 @@ export function SettingsPage({
     }
   }, []);
 
-  const isMac = (permissions?.platform ?? snapshot.os) === 'darwin';
+  const handleSaveDefaultDir = useCallback(async () => {
+    const trimmed = defaultDirInput.trim();
+    if (!trimmed) {
+      return;
+    }
+    const ok = await onSaveConfig({
+      ...snapshot.config,
+      agenthand_default_dir: trimmed,
+    });
+    if (ok) {
+      setDirExpanded(false);
+    }
+  }, [defaultDirInput, onSaveConfig, snapshot.config]);
+
+  const platform = (permissions?.platform ?? snapshot.os).toLowerCase();
+  const isMac = platform === 'darwin';
+  const isWindows = platform === 'windows';
 
   return (
     <div className="space-y-6">
@@ -151,7 +187,7 @@ export function SettingsPage({
       {/* 1. 权限 */}
       {section === 'permissions' && (
         <div className="space-y-4">
-          {!isMac ? (
+          {isWindows ? (
             <SectionCard
               title="运行权限"
               description="查看和调整 Windows Runtime 运行权限。切换后将通过 UAC 以新权限重新启动 AgentHand。"
@@ -173,7 +209,7 @@ export function SettingsPage({
                 }
               />
             </SectionCard>
-          ) : (
+          ) : isMac ? (
             <SectionCard
               title="macOS 系统权限"
               description="授予以下隐私与安全权限后，AgentHand 才能稳定访问受保护文件夹和执行桌面操作。"
@@ -217,6 +253,26 @@ export function SettingsPage({
                 />
               ))}
             </SectionCard>
+          ) : (
+            <SectionCard
+              title="运行权限"
+              description="Linux 环境直接继承当前启动用户的文件与进程权限，无需单独提权配置。"
+            >
+              <SettingRow
+                label="当前运行身份"
+                description={
+                  permissions?.is_elevated
+                    ? '当前以 root 特权身份运行。'
+                    : '当前以普通用户身份运行，可正常访问当前用户有权限的目录与命令。'
+                }
+                right={
+                  <StatusBadge
+                    tone={permissions?.is_elevated ? 'amber' : 'green'}
+                    label={permissions?.is_elevated ? 'root 权限' : '普通用户'}
+                  />
+                }
+              />
+            </SectionCard>
           )}
 
           {permError && (
@@ -227,27 +283,84 @@ export function SettingsPage({
         </div>
       )}
 
-      {/* 2. 开机启动 */}
+      {/* 2. 常规与启动 */}
       {section === 'startup' && (
-        <SectionCard title="启动行为">
-          <SettingRow
-            label="登录系统时自动启动"
-            description="开机后静默启动到系统托盘，保持本机 MCP 服务随时可用"
-            right={
-              <ToggleSwitch
-                checked={snapshot.auto_start}
-                disabled={busyAction !== null}
-                onChange={(checked) => void onToggleAutoStart(checked)}
-                ariaLabel="开机自动启动"
-              />
-            }
-          />
-          <SettingRow
-            label="关闭窗口行为"
-            description="点击窗口右上角关闭按钮时隐藏至托盘，不中断后台 AI 工具连接"
-            right={<span className="text-[12px] text-slate-500">最小化到托盘</span>}
-          />
-        </SectionCard>
+        <div className="space-y-4">
+          <SectionCard title="启动行为">
+            <SettingRow
+              label="登录系统时自动启动"
+              description="开机后静默启动到系统托盘，保持本机 MCP 服务随时可用"
+              right={
+                <ToggleSwitch
+                  checked={snapshot.auto_start}
+                  disabled={busyAction !== null}
+                  onChange={(checked) => void onToggleAutoStart(checked)}
+                  ariaLabel="开机自动启动"
+                />
+              }
+            />
+            <SettingRow
+              label="关闭窗口行为"
+              description="点击窗口右上角关闭按钮时隐藏至托盘，不中断后台 AI 工具连接"
+              right={<span className="text-[12px] text-slate-500">最小化到托盘</span>}
+            />
+          </SectionCard>
+
+          <SectionCard title="默认工作目录">
+            <SettingRow
+              label="当前默认目录"
+              description={snapshot.paths.default_dir}
+              right={
+                <button
+                  type="button"
+                  onClick={() => void onOpenDirectory('default')}
+                  className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-2.5 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  打开目录
+                </button>
+              }
+            />
+            <div>
+              <button
+                type="button"
+                onClick={() => setDirExpanded((prev) => !prev)}
+                className="flex w-full items-center gap-1.5 px-3.5 py-2.5 text-left text-[13px] font-medium text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/40 cursor-pointer"
+              >
+                {dirExpanded ? (
+                  <ChevronDown className="h-4 w-4 text-slate-400" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                )}
+                修改默认工作目录
+              </button>
+              {dirExpanded && (
+                <div className="space-y-2.5 border-t border-[var(--border-subtle)] px-4 py-3">
+                  <input
+                    type="text"
+                    value={defaultDirInput}
+                    onChange={(e) => setDefaultDirInput(e.target.value)}
+                    placeholder="输入绝对路径，例如 C:\Users\Name\Workspace"
+                    className="h-8 w-full rounded-[7px] border border-[var(--border-subtle)] bg-transparent px-2.5 font-mono text-[12px] outline-none focus:border-blue-500 select-text"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11.5px] text-slate-400">
+                      未指定工作区时，AI 执行命令和文件操作将默认落在该目录（保存后自动重启生效）
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyAction !== null || !defaultDirInput.trim()}
+                      onClick={() => void handleSaveDefaultDir()}
+                      className="inline-flex h-8 shrink-0 items-center rounded-[7px] bg-blue-600 px-3.5 text-[12px] font-medium text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      保存目录
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </SectionCard>
+        </div>
       )}
 
       {/* 3. 日志 */}
@@ -266,12 +379,20 @@ export function SettingsPage({
                 onChange={(e) =>
                   void handleChangeLogLevel(e.target.value as AgentHandConfig['log_level'])
                 }
-                className="h-8 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 text-[12.5px] outline-none focus:border-blue-500"
+                className="h-8 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2.5 text-[12.5px] text-[var(--text-primary)] outline-none focus:border-blue-500 [color-scheme:light] dark:[color-scheme:dark]"
               >
-                <option value="debug">debug（详细调试）</option>
-                <option value="info">info（常规推荐）</option>
-                <option value="warn">warn（仅警告）</option>
-                <option value="error">error（仅错误）</option>
+                <option className="bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100" value="debug">
+                  debug（详细调试）
+                </option>
+                <option className="bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100" value="info">
+                  info（常规推荐）
+                </option>
+                <option className="bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100" value="warn">
+                  warn（仅警告）
+                </option>
+                <option className="bg-white text-slate-900 dark:bg-slate-800 dark:text-slate-100" value="error">
+                  error（仅错误）
+                </option>
               </select>
             }
           />

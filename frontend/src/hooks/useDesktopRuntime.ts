@@ -26,6 +26,7 @@ export interface DesktopRuntimeState {
   uninstallCloudflared: () => Promise<void>;
   testPublicEndpoint: (rawURL: string) => Promise<EndpointTestResult>;
   openDirectory: (kind: DirectoryKind) => Promise<void>;
+  notify: (kind: 'success' | 'error', text: string) => void;
   clearNotice: () => void;
 }
 
@@ -135,7 +136,8 @@ export function useDesktopRuntime(): DesktopRuntimeState {
 
   const startTunnel = useCallback(
     async (mode: TunnelMode, token: string, publicURL: string) => {
-      setBusyAction('tunnel');
+      // 按模式拆分 busyAction，避免「临时域名」与「固定域名」按钮状态串台
+      setBusyAction(mode === 'quick' ? 'tunnel-quick' : 'tunnel-named');
       try {
         await desktopBridge.startTunnel(mode, token, publicURL);
         await refresh();
@@ -150,7 +152,7 @@ export function useDesktopRuntime(): DesktopRuntimeState {
   );
 
   const stopTunnel = useCallback(async () => {
-    setBusyAction('tunnel');
+    setBusyAction('tunnel-stop');
     try {
       await desktopBridge.stopTunnel();
       await refresh();
@@ -267,6 +269,7 @@ export function useDesktopRuntime(): DesktopRuntimeState {
     uninstallCloudflared,
     testPublicEndpoint,
     openDirectory,
+    notify: showNotice,
     clearNotice,
   };
 }

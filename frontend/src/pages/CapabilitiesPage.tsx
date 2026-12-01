@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, FolderOpen, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { ConfirmModal } from '../components/ConfirmModal';
 import { SectionCard } from '../components/SectionCard';
 import { SettingRow } from '../components/SettingRow';
 import { StatusBadge } from '../components/StatusBadge';
@@ -14,11 +15,63 @@ import type {
 
 type ExtensionGroupKey = 'recall' | 'skills' | 'plugins' | 'mcp' | 'tasks';
 
+type PendingDeleteAction =
+  | { kind: 'recall'; path: string; title: string }
+  | { kind: 'task'; id: string; title: string }
+  | null;
+
 interface CapabilitiesPageProps {
   snapshot: DesktopSnapshot;
   busyAction: string | null;
   onSaveConfig: (cfg: AgentHandConfig) => Promise<boolean>;
   onOpenDirectory: (kind: DirectoryKind) => Promise<void>;
+  onNotify: (kind: 'success' | 'error', text: string) => void;
+}
+
+/**
+ * 将 RFC3339 等时间字符串格式化为简洁的本地日期时间
+ * @param raw 原始时间字符串
+ * @returns 易读时间文案
+ */
+function formatDateTime(raw?: string): string {
+  if (!raw) {
+    return '';
+  }
+  const dt = new Date(raw);
+  if (Number.isNaN(dt.getTime())) {
+    return raw;
+  }
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())} ${pad(dt.getHours())}:${pad(dt.getMinutes())}`;
+}
+
+/**
+ * 将任务英文状态映射为统一中文徽标文案与色调
+ * @param status 原始任务状态
+ * @returns 中文标签与徽标色调
+ */
+function formatTaskStatus(status: string): { label: string; tone: 'green' | 'amber' | 'blue' | 'red' | 'gray' } {
+  switch (status.toLowerCase()) {
+    case 'completed':
+    case 'done':
+      return { label: '已完成', tone: 'green' };
+    case 'blocked':
+      return { label: '已阻塞', tone: 'amber' };
+    case 'active':
+    case 'in_progress':
+    case 'running':
+      return { label: '进行中', tone: 'blue' };
+    case 'pending':
+      return { label: '待处理', tone: 'gray' };
+    case 'failed':
+    case 'error':
+      return { label: '失败', tone: 'red' };
+    case 'cancelled':
+    case 'canceled':
+      return { label: '已取消', tone: 'gray' };
+    default:
+      return { label: status || '未知', tone: 'gray' };
+  }
 }
 
 const BUILTIN_CAPABILITIES = [
@@ -78,6 +131,7 @@ export function CapabilitiesPage({
   busyAction,
   onSaveConfig,
   onOpenDirectory,
+  onNotify,
 }: CapabilitiesPageProps) {
   const [advancedExpanded, setAdvancedExpanded] = useState(false);
   const [cdpURL, setCdpURL] = useState(snapshot.config.browser_cdp_url ?? '');
@@ -85,25 +139,36 @@ export function CapabilitiesPage({
   const [expandedGroup, setExpandedGroup] = useState<ExtensionGroupKey | null>(null);
   const [details, setDetails] = useState<ExtensionDetails>(EMPTY_DETAILS);
   const [loadingDetails, setLoadingDetails] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDeleteAction>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    setCdpURL(snapshot.config.browser_cdp_url ?? '');
-    setExecutablePath(snapshot.config.browser_executable_path ?? '');
-  }, [snapshot.config.browser_cdp_url, snapshot.config.browser_executable_path]);
+    // 展开编辑高级选项时，不因 2.5 秒快照轮询覆盖正在输入的内容
+    if (!advancedExpanded) {
+      setCdpURL(snapshot.config.browser_cdp_url ?? '');
+      setExecutablePath(snapshot.config.browser_executable_path ?? '');
+    }
+  }, [advancedExpanded, snapshot.config.browser_cdp_url, snapshot.config.browser_executable_path]);
 
   const loadDetails = useCallback(async () => {
     setLoadingDetails(true);
     try {
       const next = await desktopBridge.getExtensionDetails();
       setDetails(next);
+    } catch (error) {
+      onNotify('error', `读取扩展明细失败：${error instanceof Error ? error.message : String(error)}`);
     } finally {
       setLoadingDetails(false);
     }
-  }, []);
+  }, [onNotify]);
+
+  // 使用标量签名而非 snapshot.overview 对象引用，防止每 2.5 秒轮询触发无意义的重复刷新和图标闪烁
+  const ov = snapshot.overview;
+  const overviewSignature = `${snapshot.running ? 1 : 0}:${ov?.recall?.count ?? 0}:${ov?.skills?.count ?? 0}:${ov?.plugins?.count ?? 0}:${ov?.mcp?.count ?? 0}:${ov?.tasks?.total ?? 0}`;
 
   useEffect(() => {
     void loadDetails();
-  }, [loadDetails, snapshot.overview]);
+  }, [loadDetails, overviewSignature]);
 
   const handleToggleBrowser = useCallback(
     async (enabled: boolean) => {
@@ -149,23 +214,31 @@ export function CapabilitiesPage({
     [loadDetails],
   );
 
-  const handleDeleteRecall = useCallback(
-    async (path: string) => {
-      await desktopBridge.deleteRecallEntry(path);
+  const handleConfirmDelete = useCallback(async () => {
+    if (!pendingDelete || deleting) {
+      return;
+    }
+    setDeleting(true);
+    try {
+      if (pendingDelete.kind === 'recall') {
+        await desktopBridge.deleteRecallEntry(pendingDelete.path);
+        onNotify('success', `已删除记忆：${pendingDelete.title}`);
+      } else {
+        await desktopBridge.deleteTask(pendingDelete.id);
+        onNotify('success', `已删除任务：${pendingDelete.title}`);
+      }
+      setPendingDelete(null);
       await loadDetails();
-    },
-    [loadDetails],
-  );
+    } catch (error) {
+      onNotify(
+        'error',
+        `删除失败：${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleting, loadDetails, onNotify, pendingDelete]);
 
-  const handleDeleteTask = useCallback(
-    async (id: string) => {
-      await desktopBridge.deleteTask(id);
-      await loadDetails();
-    },
-    [loadDetails],
-  );
-
-  const ov = snapshot.overview;
   const recallCount = details.recall.length || (ov?.recall?.count ?? 0);
   const skillCount = details.skills.length || (ov?.skills?.count ?? 0);
   const pluginCount = details.plugins.length || (ov?.plugins?.count ?? 0);
@@ -184,14 +257,24 @@ export function CapabilitiesPage({
       {/* 1. 内置核心能力总览 */}
       <SectionCard
         title="内置核心能力"
-        description={`默认内置开启（当前对外暴露 ${ov?.tools_count ?? (snapshot.config.browser_enabled ? 26 : 23)} 个 MCP 工具）`}
+        description={
+          snapshot.running
+            ? `默认内置开启（当前对外暴露 ${ov?.tools_count ?? (snapshot.config.browser_enabled ? 26 : 23)} 个 MCP 工具）`
+            : `服务未启动，启动后将对外暴露 ${snapshot.config.browser_enabled ? 26 : 23} 个 MCP 工具`
+        }
       >
         {BUILTIN_CAPABILITIES.map((cap) => (
           <SettingRow
             key={cap.id}
             label={cap.title}
             description={`${cap.description}（${cap.tools}）`}
-            right={<StatusBadge tone="green" label="已就绪" />}
+            right={
+              snapshot.running ? (
+                <StatusBadge tone="green" label="已就绪" />
+              ) : (
+                <StatusBadge tone="gray" label="未启动" />
+              )
+            }
           />
         ))}
       </SectionCard>
@@ -342,13 +425,20 @@ export function CapabilitiesPage({
                           {item.title || item.path}
                         </div>
                         <div className="truncate font-mono text-[11px] text-slate-400">
-                          {item.path} · {item.kind} · {item.updated_at}
+                          {item.path} · {item.kind} · {formatDateTime(item.updated_at)}
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => void handleDeleteRecall(item.path)}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 cursor-pointer"
+                        disabled={deleting}
+                        onClick={() =>
+                          setPendingDelete({
+                            kind: 'recall',
+                            path: item.path,
+                            title: item.title || item.path,
+                          })
+                        }
+                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 disabled:opacity-40 cursor-pointer"
                         title="删除该条记忆"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -552,45 +642,64 @@ export function CapabilitiesPage({
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {details.tasks.map((task) => (
-                    <div
-                      key={task.id}
-                      className="flex items-center justify-between gap-3 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-[12.5px] font-medium">{task.title}</div>
-                        <div className="truncate text-[11px] text-slate-400">
-                          {task.summary || task.id}
+                  {details.tasks.map((task) => {
+                    const taskStatus = formatTaskStatus(task.status);
+                    return (
+                      <div
+                        key={task.id}
+                        className="flex items-center justify-between gap-3 rounded-[7px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-[12.5px] font-medium">{task.title}</div>
+                          <div className="truncate text-[11px] text-slate-400">
+                            {task.summary || task.id}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <StatusBadge tone={taskStatus.tone} label={taskStatus.label} />
+                          <button
+                            type="button"
+                            disabled={deleting}
+                            onClick={() =>
+                              setPendingDelete({
+                                kind: 'task',
+                                id: task.id,
+                                title: task.title || task.id,
+                              })
+                            }
+                            className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 disabled:opacity-40 cursor-pointer"
+                            title="删除该任务"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <StatusBadge
-                          tone={
-                            task.status === 'completed'
-                              ? 'green'
-                              : task.status === 'blocked'
-                                ? 'amber'
-                                : 'blue'
-                          }
-                          label={task.status}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteTask(task.id)}
-                          className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 cursor-pointer"
-                          title="删除该任务"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
           )}
         </div>
       </SectionCard>
+
+      <ConfirmModal
+        open={Boolean(pendingDelete)}
+        title={pendingDelete?.kind === 'recall' ? '确认删除该条本地记忆？' : '确认删除该本地任务？'}
+        description={
+          pendingDelete?.kind === 'recall'
+            ? `将永久删除记忆「${pendingDelete.title}」，删除后无法恢复。`
+            : `将永久删除任务「${pendingDelete?.title ?? ''}」及其检查点记录，删除后无法恢复。`
+        }
+        confirmLabel="确认删除"
+        busy={deleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) {
+            setPendingDelete(null);
+          }
+        }}
+      />
     </div>
   );
 }

@@ -17,16 +17,24 @@ export function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const { theme, setTheme } = useTheme();
   const runtime = useDesktopRuntime();
-  // 活动监控已合并至主页，仅停留在主页时轮询实时分析数据
-  const { analytics, lastUpdated, refresh: refreshAnalytics } = useAnalytics(activeTab === 'home');
-
   const snapshot = runtime.snapshot;
+  // 活动监控仅在停留在主页且服务运行时轮询，避免停用状态下无效刷新
+  const { analytics, lastUpdated, refresh: refreshAnalytics } = useAnalytics(
+    activeTab === 'home' && Boolean(snapshot?.running),
+  );
 
   return (
     <AppShell
       activeTab={activeTab}
       onSelectTab={setActiveTab}
       running={snapshot?.running ?? false}
+      starting={snapshot?.starting ?? false}
+      hasError={Boolean(snapshot?.last_error)}
+      tunnelRunning={snapshot?.tunnel.running ?? false}
+      tunnelConnected={Boolean(
+        snapshot?.tunnel.running &&
+          (snapshot.tunnel.connected || (snapshot.tunnel.mode === 'quick' && snapshot.tunnel.public_url)),
+      )}
       version={snapshot?.version ?? '0.0.0-dev'}
       notice={runtime.notice}
       onDismissNotice={runtime.clearNotice}
@@ -71,6 +79,7 @@ export function App() {
               busyAction={runtime.busyAction}
               onSaveConfig={runtime.saveConfig}
               onOpenDirectory={runtime.openDirectory}
+              onNotify={runtime.notify}
             />
           )}
           {activeTab === 'settings' && (

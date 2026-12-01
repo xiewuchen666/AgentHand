@@ -8,6 +8,10 @@ interface AppShellProps {
   activeTab: NavTab;
   onSelectTab: (tab: NavTab) => void;
   running: boolean;
+  starting: boolean;
+  hasError: boolean;
+  tunnelRunning: boolean;
+  tunnelConnected: boolean;
   version: string;
   notice: { kind: 'success' | 'error'; text: string } | null;
   onDismissNotice: () => void;
@@ -30,11 +34,26 @@ export function AppShell({
   activeTab,
   onSelectTab,
   running,
+  starting,
+  hasError,
+  tunnelRunning,
+  tunnelConnected,
   version,
   notice,
   onDismissNotice,
   children,
 }: AppShellProps) {
+  const statusInfo = hasError
+    ? { dotClass: 'bg-rose-500', label: '运行异常' }
+    : starting
+      ? { dotClass: 'bg-amber-500 animate-pulse', label: '启动中' }
+      : running
+        ? {
+            dotClass: 'bg-emerald-500',
+            label: tunnelRunning ? (tunnelConnected ? '双通道在线' : '隧道连接中') : '运行中',
+          }
+        : { dotClass: 'bg-slate-400', label: '已停止' };
+
   return (
     <div className="flex h-full w-full overflow-hidden bg-[var(--surface-app)] text-[var(--text-primary)]">
       <aside className="flex w-[176px] shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-2.5 py-3.5">
@@ -79,32 +98,32 @@ export function AppShell({
           })}
         </nav>
 
-        <div className="mt-auto border-t border-[var(--border-subtle)] pt-3 px-2 flex items-center justify-between text-[11.5px] text-slate-500 dark:text-slate-400">
-          <span className="inline-flex items-center gap-1.5">
-            <span
-              className={`h-2 w-2 rounded-full ${running ? 'bg-emerald-500' : 'bg-slate-400'}`}
-            />
-            {running ? '运行中' : '已停止'}
+        <div className="mt-auto border-t border-[var(--border-subtle)] pt-3 px-2 flex items-center justify-between gap-2 text-[11.5px] text-slate-500 dark:text-slate-400">
+          <span className="inline-flex min-w-0 items-center gap-1.5 truncate" title={statusInfo.label}>
+            <span className={`h-2 w-2 shrink-0 rounded-full ${statusInfo.dotClass}`} />
+            <span className="truncate">{statusInfo.label}</span>
           </span>
-          <span className="font-mono text-[11px]">v{version.replace(/^v/, '')}</span>
+          <span className="shrink-0 font-mono text-[11px]">v{version.replace(/^v/, '')}</span>
         </div>
       </aside>
 
       <main className="relative flex-1 overflow-y-auto">
+        {/* 脱离文档流的悬浮提示条，避免弹出与消失时顶动页面内容 */}
         {notice && (
-          <div className="sticky top-0 z-20 px-7 pt-3">
+          <div className="pointer-events-none fixed top-3.5 right-6 z-40 max-w-[440px]">
             <div
-              className={`flex items-center justify-between gap-3 rounded-[9px] border px-3.5 py-2 text-[12.5px] font-medium shadow-xs ${
+              role="status"
+              className={`pointer-events-auto flex items-center justify-between gap-3 rounded-[9px] border px-3.5 py-2 text-[12.5px] font-medium shadow-lg backdrop-blur-sm ${
                 notice.kind === 'error'
-                  ? 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950/90 dark:text-rose-200'
-                  : 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-200'
+                  ? 'border-rose-300 bg-rose-50/95 text-rose-800 dark:border-rose-800 dark:bg-rose-950/95 dark:text-rose-200'
+                  : 'border-emerald-300 bg-emerald-50/95 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/95 dark:text-emerald-200'
               }`}
             >
-              <span>{notice.text}</span>
+              <span className="leading-snug">{notice.text}</span>
               <button
                 type="button"
                 onClick={onDismissNotice}
-                className="rounded p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+                className="shrink-0 rounded p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
                 aria-label="关闭提示"
               >
                 <X className="h-3.5 w-3.5" />

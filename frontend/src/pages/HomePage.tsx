@@ -76,21 +76,31 @@ export function HomePage({
   onOpenDirectory,
   onNavigate,
 }: HomePageProps) {
-  const [copiedLocal, setCopiedLocal] = useState(false);
+  const [copiedKind, setCopiedKind] = useState<'local' | 'public' | null>(null);
 
-  const handleCopyEndpoint = useCallback(
-    async (event: React.MouseEvent<HTMLButtonElement>) => {
+  // 仅当隧道正在运行且公网地址有效时，才将公网入口视为在线；避免停用固定隧道后仍误复制旧公网地址
+  const activePublicUrl =
+    snapshot.tunnel.running && snapshot.public_mcp_url ? snapshot.public_mcp_url : '';
+
+  const handleCopyUrl = useCallback(
+    async (
+      event: React.MouseEvent<HTMLButtonElement>,
+      kind: 'local' | 'public',
+      targetUrl: string,
+    ) => {
       event.stopPropagation();
-      const targetUrl = snapshot.public_mcp_url || snapshot.local_mcp_url;
+      if (!targetUrl) {
+        return;
+      }
       try {
         await navigator.clipboard.writeText(targetUrl);
-        setCopiedLocal(true);
-        window.setTimeout(() => setCopiedLocal(false), 1800);
+        setCopiedKind(kind);
+        window.setTimeout(() => setCopiedKind(null), 1800);
       } catch {
         // 忽略受限剪贴板环境下的异常
       }
     },
-    [snapshot.local_mcp_url, snapshot.public_mcp_url],
+    [],
   );
 
   const toolCount = snapshot.overview?.tools_count ?? (snapshot.config.browser_enabled ? 26 : 23);
@@ -104,55 +114,74 @@ export function HomePage({
 
   const versionLabel = `v${snapshot.version.replace(/^v/, '')}`;
   const isUnconfigured = !snapshot.connection_mode && !snapshot.running;
-  const connectionSummary =
-    snapshot.connection_mode === 'named'
-      ? snapshot.tunnel.connected
-        ? '固定域名隧道在线'
-        : snapshot.tunnel.running
-          ? '固定域名隧道连接中'
-          : '已记住固定域名隧道'
-      : snapshot.connection_mode === 'quick'
-        ? snapshot.tunnel.running && snapshot.tunnel.public_url
-          ? '临时域名隧道在线'
-          : '已记住临时域名隧道'
-        : snapshot.connection_mode === 'local'
-          ? `本地连接 :${snapshot.config.port}`
-          : '尚未选择连接方式';
 
-  const modeBadge = (() => {
-    switch (snapshot.connection_mode) {
-      case 'named':
-        return {
-          label:
-            snapshot.running && snapshot.tunnel.running && !snapshot.tunnel.connected
-              ? '固定域名隧道 · 连接中'
-              : '固定域名隧道',
-          className:
-            'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60',
-          icon: <Globe className="h-3 w-3" />,
-        };
-      case 'quick':
-        return {
-          label: '临时域名隧道',
-          className:
-            'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100/80 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60',
-          icon: <Zap className="h-3 w-3" />,
-        };
-      case 'local':
-        return {
-          label: `本地连接 :${snapshot.config.port}`,
-          className:
-            'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60',
-          icon: <Laptop className="h-3 w-3" />,
-        };
-      default:
-        return {
-          label: '未配置连接',
-          className:
-            'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60',
-          icon: <Link2 className="h-3 w-3" />,
-        };
+  const effectiveTunnelMode =
+    snapshot.tunnel.running && snapshot.tunnel.mode !== 'none'
+      ? snapshot.tunnel.mode
+      : snapshot.connection_mode === 'named' || snapshot.connection_mode === 'quick'
+        ? snapshot.connection_mode
+        : 'none';
+
+  const isTunnelOnline =
+    snapshot.tunnel.running &&
+    (effectiveTunnelMode === 'named'
+      ? Boolean(snapshot.tunnel.connected)
+      : Boolean(snapshot.tunnel.public_url));
+
+  const connectionSummary = (() => {
+    if (isUnconfigured) {
+      return '尚未选择连接方式';
     }
+    const localPart = `本地 :${snapshot.config.port}`;
+    if (effectiveTunnelMode === 'named') {
+      if (isTunnelOnline) {
+        return `${localPart} + 固定隧道在线`;
+      }
+      if (snapshot.tunnel.running) {
+        return `${localPart} + 固定隧道连接中`;
+      }
+      return `${localPart} + 固定隧道（未启动）`;
+    }
+    if (effectiveTunnelMode === 'quick') {
+      if (isTunnelOnline) {
+        return `${localPart} + 临时隧道在线`;
+      }
+      if (snapshot.tunnel.running) {
+        return `${localPart} + 临时隧道连接中`;
+      }
+      return `${localPart} + 临时隧道（未启动）`;
+    }
+    return `本地连接 :${snapshot.config.port}`;
+  })();
+
+  const tunnelBadge = (() => {
+    if (effectiveTunnelMode === 'named') {
+      return {
+        label: snapshot.tunnel.running
+          ? isTunnelOnline
+            ? '固定隧道 · 在线'
+            : '固定隧道 · 连接中'
+          : '固定隧道',
+        className: snapshot.tunnel.running
+          ? 'border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100/80 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60'
+          : 'border-slate-200 bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800',
+        icon: <Globe className="h-3 w-3" />,
+      };
+    }
+    if (effectiveTunnelMode === 'quick') {
+      return {
+        label: snapshot.tunnel.running
+          ? isTunnelOnline
+            ? '临时隧道 · 在线'
+            : '临时隧道 · 连接中'
+          : '临时隧道',
+        className: snapshot.tunnel.running
+          ? 'border-sky-200 bg-sky-50 text-sky-700 hover:bg-sky-100/80 dark:border-sky-800/70 dark:bg-sky-950/60 dark:text-sky-300 dark:hover:bg-sky-900/60'
+          : 'border-slate-200 bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800',
+        icon: <Zap className="h-3 w-3" />,
+      };
+    }
+    return null;
   })();
 
   return (
@@ -181,6 +210,8 @@ export function HomePage({
                 </span>
                 {snapshot.last_error ? (
                   <StatusBadge tone="red" label="运行异常" />
+                ) : snapshot.starting ? (
+                  <StatusBadge tone="amber" label="启动中" />
                 ) : snapshot.running ? (
                   <StatusBadge tone="green" label="正在运行" />
                 ) : isUnconfigured ? (
@@ -188,15 +219,49 @@ export function HomePage({
                 ) : (
                   <StatusBadge tone="gray" label="已停用" />
                 )}
-                <button
-                  type="button"
-                  onClick={() => onNavigate('connections')}
-                  title="点击前往连接页查看或切换连接方式"
-                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer ${modeBadge.className}`}
-                >
-                  {modeBadge.icon}
-                  <span>{modeBadge.label}</span>
-                </button>
+                {isUnconfigured ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('connections')}
+                    title="点击前往连接页选择连接方式"
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11.5px] font-medium text-amber-700 transition-colors hover:bg-amber-100/80 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-900/60 cursor-pointer"
+                  >
+                    <Link2 className="h-3 w-3" />
+                    <span>未配置连接</span>
+                  </button>
+                ) : (
+                  <>
+                    {/* 本地入口始终与隧道并存，运行中以绿色高亮展示 */}
+                    <button
+                      type="button"
+                      onClick={() => onNavigate('connections')}
+                      title={`本地入口：${snapshot.local_mcp_url}（点击管理连接）`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer ${
+                        snapshot.running
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100/80 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-900/60'
+                          : 'border-slate-200 bg-slate-100/80 text-slate-600 hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Laptop className="h-3 w-3" />
+                      <span>本地 :{snapshot.config.port}</span>
+                    </button>
+                    {tunnelBadge && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('connections')}
+                        title={
+                          activePublicUrl
+                            ? `公网隧道入口：${activePublicUrl}（点击管理隧道）`
+                            : '点击前往连接页查看或管理隧道'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors cursor-pointer ${tunnelBadge.className}`}
+                      >
+                        {tunnelBadge.icon}
+                        <span>{tunnelBadge.label}</span>
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
               <p className="mt-1.5 text-[13px] text-slate-500 dark:text-slate-400">
                 赋予AI一双万能的手
@@ -300,19 +365,40 @@ export function HomePage({
           }}
           className="group flex flex-col justify-between rounded-[10px] border border-[var(--border-subtle)] bg-[var(--surface-card)] p-3.5 text-left transition-colors hover:border-blue-400/60 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 cursor-pointer"
         >
-          <div className="flex items-center justify-between">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-[7px] bg-blue-500/10 text-blue-600 dark:text-blue-400">
+          <div className="flex items-center justify-between gap-2">
+            <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-blue-500/10 text-blue-600 dark:text-blue-400">
               <Link2 className="h-4 w-4" />
             </span>
-            <button
-              type="button"
-              onClick={(e) => void handleCopyEndpoint(e)}
-              className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
-              title="复制当前 MCP 接入地址"
-            >
-              {copiedLocal ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-              {copiedLocal ? '已复制' : '复制地址'}
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => void handleCopyUrl(e, 'local', snapshot.local_mcp_url)}
+                className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-[var(--border-subtle)] px-2 text-[11px] font-medium text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer"
+                title={`复制本地 MCP 地址：${snapshot.local_mcp_url}`}
+              >
+                {copiedKind === 'local' ? (
+                  <Check className="h-3 w-3 text-emerald-500" />
+                ) : (
+                  <Copy className="h-3 w-3" />
+                )}
+                {copiedKind === 'local' ? '已复制' : activePublicUrl ? '本地' : '复制本地'}
+              </button>
+              {activePublicUrl && (
+                <button
+                  type="button"
+                  onClick={(e) => void handleCopyUrl(e, 'public', activePublicUrl)}
+                  className="inline-flex h-6 items-center gap-1 rounded-[5px] border border-indigo-200 bg-indigo-50/70 px-2 text-[11px] font-medium text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300 dark:hover:bg-indigo-900/60 cursor-pointer"
+                  title={`复制公网隧道 MCP 地址：${activePublicUrl}`}
+                >
+                  {copiedKind === 'public' ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )}
+                  {copiedKind === 'public' ? '已复制' : '公网'}
+                </button>
+              )}
+            </div>
           </div>
           <div className="mt-3">
             <div className="flex items-center justify-between text-[13px] font-semibold">
@@ -379,19 +465,23 @@ export function HomePage({
         title="实时活动"
         description="实时统计本机 MCP 工具调用元数据（不展示参数与敏感正文）"
         action={
-          <div className="flex items-center gap-2.5">
-            {lastUpdated && (
-              <span className="text-[11.5px] text-slate-400">刷新于 {lastUpdated}</span>
-            )}
-            <button
-              type="button"
-              onClick={() => void onRefreshAnalytics()}
-              className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 text-[11.5px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-            >
-              <RefreshCw className="h-3 w-3" />
-              刷新
-            </button>
-          </div>
+          snapshot.running ? (
+            <div className="flex items-center gap-2.5">
+              {lastUpdated && (
+                <span className="text-[11.5px] text-slate-400">刷新于 {lastUpdated}</span>
+              )}
+              <button
+                type="button"
+                onClick={() => void onRefreshAnalytics()}
+                className="inline-flex h-6 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] bg-[var(--surface-card)] px-2 text-[11.5px] font-medium hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" />
+                刷新
+              </button>
+            </div>
+          ) : (
+            <span className="text-[11.5px] text-slate-400">服务未运行</span>
+          )
         }
       >
         <div className="grid grid-cols-3 divide-x divide-[var(--border-subtle)]">
@@ -460,10 +550,16 @@ export function HomePage({
       <SectionCard title="运行资源与诊断目录">
         <SettingRow
           label="Go 堆内存 / 协程"
-          description={`Heap Alloc ${formatMegabytes(proc?.heap_alloc_bytes)} · Heap In Use ${formatMegabytes(proc?.heap_inuse_bytes)}`}
+          description={
+            snapshot.running
+              ? `Heap Alloc ${formatMegabytes(proc?.heap_alloc_bytes)} · Heap In Use ${formatMegabytes(proc?.heap_inuse_bytes)}`
+              : '服务未运行，启动后将实时采集 Go 堆内存与协程指标'
+          }
           right={
             <span className="font-mono text-[12px] text-slate-500 dark:text-slate-400">
-              {proc?.goroutines ?? 0} goroutines · GC {proc?.gc_cycles ?? 0}
+              {snapshot.running
+                ? `${proc?.goroutines ?? 0} goroutines · GC ${proc?.gc_cycles ?? 0}`
+                : '已停用'}
             </span>
           }
         />
@@ -471,7 +567,7 @@ export function HomePage({
           label="快捷目录"
           description={`工作目录 ${snapshot.paths.default_dir}`}
           right={
-            <div className="flex items-center gap-1.5">
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <button
                 type="button"
                 onClick={() => void onOpenDirectory('default')}
@@ -495,6 +591,14 @@ export function HomePage({
               >
                 <FolderOpen className="h-3.5 w-3.5" />
                 记忆库
+              </button>
+              <button
+                type="button"
+                onClick={() => void onOpenDirectory('logs')}
+                className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-[var(--border-subtle)] px-2.5 text-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                日志目录
               </button>
             </div>
           }
