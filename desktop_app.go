@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"sync/atomic"
+	"time"
 
 	"agenthand/internal/config"
 	"agenthand/internal/desktop"
@@ -222,6 +223,27 @@ func (a *DesktopApp) OpenSystemPermission(pane string) error {
 // CheckAppUpdate 查询 GitHub Releases 检测新版本。
 func (a *DesktopApp) CheckAppUpdate() (desktop.AppUpdateResult, error) {
 	return a.manager.CheckAppUpdate(a.ctx)
+}
+
+// ApplyAppUpdate 下载最新版本安装包、校验 SHA-256 并触发自动热替换与重启。
+func (a *DesktopApp) ApplyAppUpdate() (desktop.AppUpdateInstallResult, error) {
+	res, err := a.manager.DownloadAndInstallUpdate(a.ctx, func(progress desktop.AppUpdateProgress) {
+		if a.ctx != nil {
+			wailsruntime.EventsEmit(a.ctx, "app:update-progress", progress)
+		}
+	})
+	if err != nil {
+		return res, err
+	}
+	if res.Started {
+		// 先停止本地 MCP 服务与隧道释放端口及子进程句柄，稍后退出主程序交由独立脚本覆盖并拉起新版。
+		_ = a.manager.Stop()
+		go func() {
+			time.Sleep(350 * time.Millisecond)
+			a.QuitApp()
+		}()
+	}
+	return res, nil
 }
 
 // OpenExternalURL 使用系统默认浏览器打开外部链接（如 GitHub Release 下载页）。

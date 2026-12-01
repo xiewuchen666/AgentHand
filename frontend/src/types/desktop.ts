@@ -226,7 +226,26 @@ export interface AppUpdateResult {
   current_version: string;
   latest_version?: string;
   release_url?: string;
+  download_url?: string;
+  asset_name?: string;
+  can_auto_update?: boolean;
   repo?: string;
+  message: string;
+}
+
+/** 应用内自动更新实时进度 */
+export interface AppUpdateProgress {
+  stage: 'checking' | 'downloading' | 'verifying' | 'extracting' | 'installing' | string;
+  percent: number;
+  downloaded_bytes?: number;
+  total_bytes?: number;
+  message: string;
+}
+
+/** 应用内下载并触发自动替换更新结果 */
+export interface AppUpdateInstallResult {
+  started: boolean;
+  target_version?: string;
   message: string;
 }
 

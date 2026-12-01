@@ -1,5 +1,7 @@
 import type {
   AgentHandConfig,
+  AppUpdateInstallResult,
+  AppUpdateProgress,
   AppUpdateResult,
   CloudflaredInfo,
   CloudflaredUpdateResult,
@@ -39,6 +41,7 @@ interface WailsDesktopBinding {
   SetAdminMode: (enabled: boolean) => Promise<void>;
   OpenSystemPermission: (pane: string) => Promise<void>;
   CheckAppUpdate: () => Promise<AppUpdateResult>;
+  ApplyAppUpdate: () => Promise<AppUpdateInstallResult>;
   OpenExternalURL: (rawURL: string) => Promise<void>;
   QuitApp: () => Promise<void>;
 }
@@ -49,6 +52,9 @@ declare global {
       main?: {
         DesktopApp?: WailsDesktopBinding;
       };
+    };
+    runtime?: {
+      EventsOn?: (eventName: string, callback: (...data: unknown[]) => void) => () => void;
     };
   }
 }
@@ -328,6 +334,31 @@ export const desktopBridge = {
       };
     }
     return app.CheckAppUpdate();
+  },
+
+  /** 在应用内下载最新版本、校验 SHA-256 并自动替换重启 */
+  async applyAppUpdate(): Promise<AppUpdateInstallResult> {
+    const app = getWailsApp();
+    if (!app) {
+      return {
+        started: false,
+        message: '当前为浏览器预览模式，无法执行本地替换。',
+      };
+    }
+    return app.ApplyAppUpdate();
+  },
+
+  /** 订阅应用内自动更新进度事件 */
+  onAppUpdateProgress(callback: (progress: AppUpdateProgress) => void): () => void {
+    const eventsOn = window.runtime?.EventsOn;
+    if (!eventsOn) {
+      return () => {};
+    }
+    return eventsOn('app:update-progress', (payload) => {
+      if (payload && typeof payload === 'object') {
+        callback(payload as AppUpdateProgress);
+      }
+    });
   },
 
   /** 使用默认浏览器打开外部链接 */

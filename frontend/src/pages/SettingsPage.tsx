@@ -1,6 +1,7 @@
 import {
   ChevronDown,
   ChevronRight,
+  Download,
   ExternalLink,
   FolderOpen,
   LogOut,
@@ -19,6 +20,7 @@ import { ToggleSwitch } from '../components/ToggleSwitch';
 import { desktopBridge } from '../services/desktop-bridge';
 import type {
   AgentHandConfig,
+  AppUpdateProgress,
   AppUpdateResult,
   DesktopSnapshot,
   DirectoryKind,
@@ -65,12 +67,21 @@ export function SettingsPage({
   const [permBusy, setPermBusy] = useState(false);
   const [permError, setPermError] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [installingUpdate, setInstallingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<AppUpdateProgress | null>(null);
   const [updateResult, setUpdateResult] = useState<AppUpdateResult | null>(null);
   const [updateError, setUpdateError] = useState<string | null>(null);
   const [dirExpanded, setDirExpanded] = useState(false);
   const [defaultDirInput, setDefaultDirInput] = useState(
     snapshot.config.agenthand_default_dir || snapshot.paths.default_dir,
   );
+
+  useEffect(() => {
+    const unsubscribe = desktopBridge.onAppUpdateProgress((progress) => {
+      setUpdateProgress(progress);
+    });
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     if (!dirExpanded) {
@@ -127,6 +138,7 @@ export function SettingsPage({
   const handleCheckUpdate = useCallback(async () => {
     setCheckingUpdate(true);
     setUpdateError(null);
+    setUpdateProgress(null);
     try {
       const res = await desktopBridge.checkAppUpdate();
       setUpdateResult(res);
@@ -136,6 +148,42 @@ export function SettingsPage({
       setCheckingUpdate(false);
     }
   }, []);
+
+  const handleInstallUpdate = useCallback(async () => {
+    setInstallingUpdate(true);
+    setUpdateError(null);
+    setUpdateProgress({
+      stage: 'checking',
+      percent: 0,
+      message: '正在准备下载更新...',
+    });
+    try {
+      const res = await desktopBridge.applyAppUpdate();
+      if (!res.started) {
+        setUpdateProgress(null);
+        setUpdateResult((prev) =>
+          prev
+            ? { ...prev, has_update: false, message: res.message }
+            : {
+                has_update: false,
+                current_version: snapshot.version,
+                message: res.message,
+              },
+        );
+        setInstallingUpdate(false);
+      } else {
+        setUpdateProgress({
+          stage: 'installing',
+          percent: 100,
+          message: res.message,
+        });
+      }
+    } catch (error) {
+      setUpdateProgress(null);
+      setUpdateError(error instanceof Error ? error.message : String(error));
+      setInstallingUpdate(false);
+    }
+  }, [snapshot.version]);
 
   const handleSaveDefaultDir = useCallback(async () => {
     const trimmed = defaultDirInput.trim();
@@ -485,7 +533,7 @@ export function SettingsPage({
             right={
               <button
                 type="button"
-                disabled={checkingUpdate || busyAction !== null}
+                disabled={checkingUpdate || installingUpdate || busyAction !== null}
                 onClick={() => void handleCheckUpdate()}
                 className="inline-flex h-7 items-center gap-1.5 rounded-[6px] border border-[var(--border-subtle)] bg-slate-100/70 px-3 text-[12px] font-medium hover:bg-slate-200/70 dark:bg-slate-800 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
               >
@@ -495,26 +543,56 @@ export function SettingsPage({
             }
           />
 
-          {(updateResult || updateError) && (
+          {(updateResult || updateError || updateProgress) && (
             <div
-              className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-[12px] ${
+              className={`space-y-2 px-3.5 py-2.5 text-[12px] ${
                 updateError
                   ? 'bg-rose-50/70 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300'
-                  : updateResult?.has_update
+                  : updateProgress || updateResult?.has_update
                     ? 'bg-blue-50/70 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300'
                     : 'bg-emerald-50/70 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300'
               }`}
             >
-              <span>{updateError ?? updateResult?.message}</span>
-              {updateResult?.release_url && (
-                <button
-                  type="button"
-                  onClick={() => void desktopBridge.openExternalURL(updateResult.release_url!)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-current/30 px-2 py-0.5 text-[11.5px] font-medium hover:opacity-80 cursor-pointer"
-                >
-                  前往 GitHub
-                  <ExternalLink className="h-3 w-3" />
-                </button>
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <span className="min-w-0 flex-1 leading-relaxed">
+                  {updateError ?? updateProgress?.message ?? updateResult?.message}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {updateResult?.has_update && updateResult.can_auto_update && (
+                    <button
+                      type="button"
+                      disabled={installingUpdate || checkingUpdate}
+                      onClick={() => void handleInstallUpdate()}
+                      className="inline-flex h-7 items-center gap-1 rounded-[6px] bg-blue-600 px-2.5 text-[11.5px] font-medium text-white hover:bg-blue-700 disabled:opacity-60 cursor-pointer"
+                    >
+                      {installingUpdate ? (
+                        <RefreshCw className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Download className="h-3 w-3" />
+                      )}
+                      {installingUpdate ? '更新中...' : '立即更新'}
+                    </button>
+                  )}
+                  {updateResult?.release_url && (
+                    <button
+                      type="button"
+                      disabled={installingUpdate}
+                      onClick={() => void desktopBridge.openExternalURL(updateResult.release_url!)}
+                      className="inline-flex h-7 items-center gap-1 rounded-[6px] border border-current/30 px-2.5 text-[11.5px] font-medium hover:opacity-80 disabled:opacity-40 cursor-pointer"
+                    >
+                      前往 GitHub
+                      <ExternalLink className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              {updateProgress && (
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-blue-200/70 dark:bg-blue-900/60">
+                  <div
+                    className="h-full rounded-full bg-blue-600 transition-[width] duration-200 dark:bg-blue-400"
+                    style={{ width: `${Math.max(4, Math.min(100, updateProgress.percent))}%` }}
+                  />
+                </div>
               )}
             </div>
           )}
