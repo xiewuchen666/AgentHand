@@ -8,7 +8,7 @@ import (
 
 var (
 	// Version 默认为当前主版本号，Release CI 也会从 Git Tag 自动注入覆盖。
-	Version    = "1.0.0"
+	Version    = "1.0.1"
 	Commit     string
 	BuildDate  string
 	GitHubRepo = "xiewuchen666/AgentHand"

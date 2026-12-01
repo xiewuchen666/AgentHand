@@ -1,6 +1,6 @@
 .PHONY: help frontend vet test build-cli build-wsl-helper build-desktop clean
 
-VERSION ?= 1.0.0
+VERSION ?= 1.0.1
 COMMIT ?= $(shell git rev-parse --short=12 HEAD 2>/dev/null || echo unknown)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)
 GITHUB_REPO ?= xiewuchen666/AgentHand
