@@ -6,11 +6,12 @@ import (
 	"net/url"
 	"strings"
 
+	"agenthand/internal/auth"
 	"agenthand/internal/config"
 )
 
 // analyticsProxyHeaders 是 Tunnel/反向代理常见的转发特征。
-// 未启用认证时，所有 Runtime API 只允许本机直连；这些 Header 只用于拒绝代理流量，从不作为放行依据。
+// 未启用认证时，Runtime API 与 /context 只允许本机直连；这些 Header 只用于拒绝代理流量，从不作为放行依据。
 var analyticsProxyHeaders = []string{
 	"Forwarded",
 	"X-Forwarded-For",
@@ -20,6 +21,55 @@ var analyticsProxyHeaders = []string{
 	"CF-Connecting-IP",
 	"CF-Ray",
 	"CF-Visitor",
+}
+
+// runtimeAccessGuard 统一维护 /internal/runtime/* 与 /context 的访问边界：
+// 未启用认证时仅允许未配置公网地址下的本机直连；启用认证后先校验 Host/Origin 再校验凭据。
+type runtimeAccessGuard struct {
+	cfg                 config.Config
+	oauthStore          *auth.OAuthStore
+	authorizer          auth.Bearer
+	authRequired        bool
+	publicURLConfigured bool
+}
+
+func newRuntimeAccessGuard(cfg config.Config, oauthStore *auth.OAuthStore) runtimeAccessGuard {
+	return runtimeAccessGuard{
+		cfg:                 cfg,
+		oauthStore:          oauthStore,
+		authorizer:          auth.Bearer{Token: cfg.AuthToken},
+		authRequired:        cfg.AuthRequired(),
+		publicURLConfigured: cfg.EffectivePublicURL() != "",
+	}
+}
+
+func (g runtimeAccessGuard) authorize(w http.ResponseWriter, r *http.Request, surface string) bool {
+	if !g.authRequired {
+		// 已配置公网 Origin（如 Quick Tunnel / 反向代理）但未启用认证时，
+		// 绝不允许任何无凭证请求触达受保护接口，防止公网或本地回环中继越权调用。
+		if g.publicURLConfigured {
+			writeRuntimeAPIError(w, http.StatusForbidden, "AUTH_REQUIRED_FOR_PUBLIC_EXPOSURE", surface+" requires authentication when AGENTHAND_SERVER_URL is configured")
+			return false
+		}
+		if !isDirectLoopbackRequest(r) {
+			writeRuntimeAPIError(w, http.StatusForbidden, "LOCAL_ACCESS_REQUIRED", surface+" requires local access or authentication")
+			return false
+		}
+		return true
+	}
+
+	if !validateRuntimeRequestOriginAndHost(r, g.cfg) {
+		writeRuntimeAPIError(w, http.StatusForbidden, "UNTRUSTED_ORIGIN_OR_HOST", surface+" rejected untrusted Host or Origin")
+		return false
+	}
+	staticOK := g.cfg.AuthToken != "" && g.authorizer.Authorized(r)
+	oauthOK := authorizedOAuth(r, g.cfg, g.oauthStore)
+	if !staticOK && !oauthOK {
+		setBearerChallenge(w, g.cfg, r, strings.TrimSpace(r.Header.Get("Authorization")) != "")
+		writeRuntimeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "unauthorized")
+		return false
+	}
+	return true
 }
 
 func isDirectLoopbackRequest(r *http.Request) bool {
@@ -48,7 +98,7 @@ func validateRuntimeRequestOriginAndHost(r *http.Request, cfg config.Config) boo
 	// 阻断本地浏览器通过恶意域名的 DNS rebinding 攻击（即便携带了凭证）；
 	// 若监听在非回环网络或远端直连（remote IP 非 loopback），则允许远程 Host。
 	remote := parseRemoteIP(r.RemoteAddr)
-	if (remote == nil || remote.IsLoopback()) && strings.TrimSpace(cfg.OAuthServerURL) == "" && !loopbackRequestHost(r.Host) {
+	if (remote == nil || remote.IsLoopback()) && cfg.EffectivePublicURL() == "" && !loopbackRequestHost(r.Host) {
 		return false
 	}
 	return allowsRuntimeBrowserOrigin(r)

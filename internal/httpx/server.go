@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"agenthand/internal/auth"
@@ -73,12 +72,12 @@ func warnIfUnauthenticatedPublicExposure(cfg config.Config) {
 	if cfg.AuthRequired() {
 		return
 	}
-	serverURL := strings.TrimSpace(cfg.OAuthServerURL)
+	serverURL := cfg.EffectivePublicURL()
 	if serverURL == "" {
 		return
 	}
 	slog.Warn(
-		"SECURITY WARNING: AgentHand has a public server URL configured without AGENTHAND_AUTH_TOKEN or OAuth; set AGENTHAND_AUTH_TOKEN or enable OAuth immediately",
+		"SECURITY WARNING: AgentHand has a public server URL configured without AGENTHAND_AUTH_TOKEN or OAuth; unauthenticated Runtime API and /context requests are blocked, set AGENTHAND_AUTH_TOKEN or enable OAuth immediately",
 		"server_url", serverURL,
 		"host", cfg.Host,
 		"port", cfg.Port,
