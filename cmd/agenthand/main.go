@@ -38,6 +38,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return errors.New("用法：agenthand version [--json]")
 		}
 	}
+	if handled, err := runAdminCommand(ctx, args, os.Stdin, stdout); handled {
+		return err
+	}
 	if len(args) > 0 && args[0] == "tunnel" {
 		return runTunnelCommand(ctx, args[1:], stdout, stderr)
 	}

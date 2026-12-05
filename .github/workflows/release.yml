@@ -86,6 +86,8 @@ jobs:
           # Windows 文件系统不区分大小写，无头 CLI 使用 agenthand-cli.exe 避免覆盖桌面版 AgentHand.exe
           go build -ldflags "$ldflags" -o dist\windows-stage\agenthand-cli.exe .\cmd\agenthand
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -ldflags "$ldflags -H=windowsgui" -o dist\windows-stage\agenthand-admin-host.exe .\cmd\agenthand-admin-host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           $env:GOOS = "linux"
           $env:GOARCH = "amd64"

@@ -217,6 +217,10 @@ export interface MacPermissionItem {
 export interface PermissionSnapshot {
   platform: string;
   is_elevated: boolean;
+  admin_configured?: boolean;
+  admin_disabled?: boolean;
+  admin_legacy?: boolean;
+  admin_error?: string;
   mac_items?: MacPermissionItem[];
 }
 

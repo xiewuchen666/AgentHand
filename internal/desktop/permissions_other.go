@@ -3,6 +3,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"os"
 )
@@ -13,9 +14,11 @@ func GetPermissionSnapshot() PermissionSnapshot {
 	return PermissionSnapshot{Platform: "other", IsElevated: IsProcessElevated()}
 }
 
-func RelaunchWithAdminMode(_ bool) (bool, error) {
-	return false, errors.New("当前平台不支持图形化提权切换。")
+func SetAdminMode(_ bool) error {
+	return errors.New("当前平台不支持本机管理员核心。")
 }
+
+func WatchAdminMode(context.Context) {}
 
 func OpenSystemPermissionPane(_ string) error {
 	return errors.New("当前平台不支持打开系统隐私面板。")

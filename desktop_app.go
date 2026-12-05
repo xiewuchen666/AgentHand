@@ -14,11 +14,12 @@ import (
 
 // DesktopApp 是暴露给 React 前端的 Wails Bindings 宿主对象。
 type DesktopApp struct {
-	ctx        context.Context
-	manager    *desktop.Manager
-	quitting   atomic.Bool
-	stopTray   func()
-	background bool
+	ctx            context.Context
+	manager        *desktop.Manager
+	quitting       atomic.Bool
+	stopTray       func()
+	stopAdminWatch context.CancelFunc
+	background     bool
 }
 
 // NewDesktopApp 初始化内嵌桌面服务管理器。
@@ -35,6 +36,9 @@ func NewDesktopApp(background bool) (*DesktopApp, error) {
 
 func (a *DesktopApp) startup(ctx context.Context) {
 	a.ctx = ctx
+	watchCtx, stopAdminWatch := context.WithCancel(ctx)
+	a.stopAdminWatch = stopAdminWatch
+	go desktop.WatchAdminMode(watchCtx)
 	// 首次运行默认开启开机自启（后续由用户在设置中自行开关，不再覆盖用户选择）。
 	go a.manager.EnsureDefaultAutoStart()
 	// 仅在用户已确认过连接方式后才在启动时自动拉起服务；全新安装保持待配置状态等待用户选择。
@@ -63,6 +67,9 @@ func (a *DesktopApp) beforeClose(ctx context.Context) (prevent bool) {
 }
 
 func (a *DesktopApp) shutdown(_ context.Context) {
+	if a.stopAdminWatch != nil {
+		a.stopAdminWatch()
+	}
 	if a.stopTray != nil {
 		a.stopTray()
 	}
@@ -200,19 +207,9 @@ func (a *DesktopApp) GetPermissions() desktop.PermissionSnapshot {
 	return desktop.GetPermissionSnapshot()
 }
 
-// SetAdminMode 切换 Windows 管理员权限并以新权限重启应用。
+// SetAdminMode 配置 Windows 本机管理员核心。
 func (a *DesktopApp) SetAdminMode(enabled bool) error {
-	relaunching, err := desktop.RelaunchWithAdminMode(enabled)
-	if err != nil {
-		return err
-	}
-	if relaunching {
-		_ = a.manager.Stop()
-		go func() {
-			a.QuitApp()
-		}()
-	}
-	return nil
+	return desktop.SetAdminMode(enabled)
 }
 
 // OpenSystemPermission 打开 macOS 对应隐私与安全系统设置面板。

@@ -4,8 +4,11 @@ import (
 	"embed"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"time"
+
+	"agenthand/internal/desktop"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -24,7 +27,11 @@ var appIconPNG []byte
 var macTrayIconPNG []byte
 
 func main() {
-	// 切换管理员权限重启时给旧进程留出释放单实例锁与端口的缓冲时间。
+	if runtime.GOOS == "windows" && desktop.IsProcessElevated() {
+		fmt.Fprintln(os.Stderr, "请以普通权限启动 AgentHand 桌面应用，并在设置中启用本机管理员核心。")
+		return
+	}
+	// 更新重启时给旧进程留出释放单实例锁与端口的缓冲时间。
 	if slices.Contains(os.Args[1:], "--relaunch") {
 		time.Sleep(700 * time.Millisecond)
 	}

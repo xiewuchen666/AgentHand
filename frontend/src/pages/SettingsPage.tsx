@@ -104,6 +104,22 @@ export function SettingsPage({
     }
   }, [section, loadPermissions]);
 
+  const watchAdminStatus = section === 'permissions' && permissions?.platform === 'windows' && !permBusy;
+  useEffect(() => {
+    if (!watchAdminStatus) return;
+    let stopped = false;
+    let timer: number;
+    const refresh = async () => {
+      await loadPermissions();
+      if (!stopped) timer = window.setTimeout(refresh, 4000);
+    };
+    timer = window.setTimeout(refresh, 4000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [watchAdminStatus, loadPermissions]);
+
   const handleToggleAdmin = useCallback(async (enabled: boolean) => {
     setPermBusy(true);
     setPermError(null);
@@ -112,9 +128,10 @@ export function SettingsPage({
     } catch (error) {
       setPermError(error instanceof Error ? error.message : String(error));
     } finally {
+      await loadPermissions();
       setPermBusy(false);
     }
-  }, []);
+  }, [loadPermissions]);
 
   const handleOpenMacPermission = useCallback(async (pane: string) => {
     setPermError(null);
@@ -238,24 +255,45 @@ export function SettingsPage({
           {isWindows ? (
             <SectionCard
               title="运行权限"
-              description="查看和调整 Windows Runtime 运行权限。切换后将通过 UAC 以新权限重新启动 AgentHand。"
+              description="本机管理员客户端可以连接独立核心。普通连接和公网 MCP 使用普通权限。"
             >
               <SettingRow
-                label="以管理员权限运行 AgentHand 核心"
+                label="本机管理员核心"
                 description={
-                  permissions?.is_elevated
-                    ? '当前正以管理员权限运行，可执行需要提权的系统命令与目录操作。'
-                    : '当前为普通用户权限；需要修改系统级目录或运行特权命令时可开启。'
+                  permissions?.admin_error
+                    ?? (permissions?.is_elevated
+                      ? '已授权且正在运行。已提权的本机客户端可通过 agenthand-cli.exe admin-connect 连接。'
+                      : permissions?.admin_disabled
+                        ? '已授权，Windows 计划任务已停用。'
+                        : permissions?.admin_configured
+                          ? '已授权，AgentHand 正在尝试启动管理员核心。'
+                          : '首次开启时确认一次 UAC，之后打开 AgentHand 会恢复此模式。')
                 }
                 right={
                   <ToggleSwitch
-                    checked={permissions?.is_elevated ?? false}
-                    disabled={permBusy || busyAction !== null}
+                    checked={permissions?.admin_configured ?? false}
+                    disabled={!permissions || Boolean(permissions.admin_error) || permBusy || busyAction !== null}
                     onChange={(checked) => void handleToggleAdmin(checked)}
-                    ariaLabel="以管理员权限运行 AgentHand 核心"
+                    ariaLabel="本机管理员核心"
                   />
                 }
               />
+              {permissions?.admin_legacy && (
+                <SettingRow
+                  label="管理员后台入口"
+                  description="旧任务使用控制台程序。确认一次 UAC 后，可迁移到无控制台的后台宿主。"
+                  right={
+                    <button
+                      type="button"
+                      disabled={permBusy || busyAction !== null}
+                      onClick={() => void handleToggleAdmin(true)}
+                      className="inline-flex h-6 items-center rounded-[6px] border border-[var(--border-subtle)] px-2 text-[11.5px] font-medium disabled:opacity-50"
+                    >
+                      迁移后台入口
+                    </button>
+                  }
+                />
+              )}
             </SectionCard>
           ) : isMac ? (
             <SectionCard

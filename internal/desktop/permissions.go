@@ -12,7 +12,11 @@ type MacPermissionItem struct {
 
 // PermissionSnapshot 封装当前平台的权限视图。
 type PermissionSnapshot struct {
-	Platform   string              `json:"platform"`
-	IsElevated bool                `json:"is_elevated"`
-	MacItems   []MacPermissionItem `json:"mac_items,omitempty"`
+	Platform        string              `json:"platform"`
+	IsElevated      bool                `json:"is_elevated"`
+	AdminConfigured bool                `json:"admin_configured,omitempty"`
+	AdminDisabled   bool                `json:"admin_disabled,omitempty"`
+	AdminLegacy     bool                `json:"admin_legacy,omitempty"`
+	AdminError      string              `json:"admin_error,omitempty"`
+	MacItems        []MacPermissionItem `json:"mac_items,omitempty"`
 }

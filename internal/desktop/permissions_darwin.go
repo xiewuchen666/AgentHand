@@ -21,6 +21,7 @@ static int macCheckScreenCaptureTrusted(void) {
 */
 import "C"
 import (
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -159,10 +160,11 @@ func checkMacDirPermission(id, title, dirPath, pane string) MacPermissionItem {
 	}
 }
 
-// RelaunchWithAdminMode 在 macOS 上不使用 UAC 提权模式。
-func RelaunchWithAdminMode(_ bool) (bool, error) {
-	return false, errors.New("macOS 请直接在下方隐私设置中授予对应系统权限。")
+func SetAdminMode(_ bool) error {
+	return errors.New("macOS 请直接在下方隐私设置中授予对应系统权限。")
 }
+
+func WatchAdminMode(context.Context) {}
 
 // OpenSystemPermissionPane 打开 macOS 系统设置的对应隐私与安全面板。
 func OpenSystemPermissionPane(pane string) error {

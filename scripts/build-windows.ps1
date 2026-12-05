@@ -42,10 +42,12 @@ try {
     New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
     Copy-Item "build\bin\AgentHand.exe" (Join-Path $stageDir "AgentHand.exe")
 
-    Write-Host "==> [3/4] 构建无头 CLI (agenthand-cli.exe) 与 Linux WSL Helper..." -ForegroundColor Cyan
+    Write-Host "==> [3/4] 构建 CLI、无控制台管理员宿主与 WSL Helper..." -ForegroundColor Cyan
     # Windows 文件系统不区分大小写，无头 CLI 命名为 agenthand-cli.exe 避免覆盖桌面版 AgentHand.exe
     go build -ldflags "$ldflags" -o (Join-Path $stageDir "agenthand-cli.exe") .\cmd\agenthand
     if ($LASTEXITCODE -ne 0) { throw "agenthand-cli.exe 构建失败" }
+    go build -ldflags "$ldflags -H=windowsgui" -o (Join-Path $stageDir "agenthand-admin-host.exe") .\cmd\agenthand-admin-host
+    if ($LASTEXITCODE -ne 0) { throw "agenthand-admin-host.exe 构建失败" }
 
     $env:GOOS = "linux"
     $env:GOARCH = "amd64"

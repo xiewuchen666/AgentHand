@@ -14,10 +14,7 @@ import (
 	"syscall"
 )
 
-const (
-	winCreateNoWindow  = 0x08000000
-	winDetachedProcess = 0x00000008
-)
+const winCreateNoWindow = 0x08000000
 
 func resolvePlatformReleaseAsset(version string) (string, bool) {
 	if runtime.GOARCH != "amd64" {
@@ -101,7 +98,7 @@ if (-not $copied) {
     exit 1
 }
 
-foreach ($extra in @('agenthand-cli.exe', 'agenthand-wsl-helper')) {
+foreach ($extra in @('agenthand-cli.exe', 'agenthand-admin-host.exe', 'agenthand-wsl-helper')) {
     $srcExtra = Join-Path $stageDir $extra
     if (Test-Path -LiteralPath $srcExtra) {
         $dstExtra = Join-Path $installDir $extra
@@ -136,9 +133,10 @@ Remove-Item -LiteralPath $workRoot -Recurse -Force -ErrorAction SilentlyContinue
 		"-WindowStyle", "Hidden",
 		"-File", scriptPath,
 	)
+	// Windows PowerShell can exit before running -File with DETACHED_PROCESS.
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: winCreateNoWindow | winDetachedProcess,
+		CreationFlags: winCreateNoWindow,
 	}
 	if err := cmd.Start(); err != nil {
 		return errors.New("启动自动更新替换程序失败，请点击「前往 GitHub」手动更新。")
